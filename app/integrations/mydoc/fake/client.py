@@ -27,6 +27,7 @@ from app.integrations.mydoc.models import (
     RoleAccess,
     Service,
     Slot,
+    VisitOptions,
     VisitSummary,
 )
 
@@ -340,15 +341,29 @@ class FakeMyDocClient(DemoStore):
         raise NotImplementedError
 
     @mis_call
+    async def visit_options(self, ctx: RequestContext, booking: Booking) -> VisitOptions:
+        return patient.visit_options(self, ctx, booking)
+
+    @mis_call
+    async def find_visit_operation(
+        self, ctx: RequestContext, visit_id: str, slot_id: str | None, idempotency_key: str
+    ) -> Booking | None:
+        return patient.find_operation(self, ctx, visit_id, slot_id, idempotency_key)
+
+    @mis_call
     async def cancel_visit(
         self, ctx: RequestContext, visit_id: str, idempotency_key: str
     ) -> Booking:
+        if ctx.role == "patient":
+            return await patient.change_visit(self, ctx, visit_id, None, idempotency_key)
         raise NotImplementedError
 
     @mis_call
     async def reschedule_visit(
         self, ctx: RequestContext, visit_id: str, slot_id: str, idempotency_key: str
     ) -> Booking:
+        if ctx.role == "patient":
+            return await patient.change_visit(self, ctx, visit_id, slot_id, idempotency_key)
         raise NotImplementedError
 
     @mis_call
@@ -360,6 +375,9 @@ class FakeMyDocClient(DemoStore):
 
     @mis_call
     async def patient_analyses(self, ctx: RequestContext) -> list[dict]:
+        if ctx.role == "patient":
+            patient.check_access(self, ctx, "analyses")
+            return patient.analyses(self, ctx)
         raise NotImplementedError
 
     @mis_call

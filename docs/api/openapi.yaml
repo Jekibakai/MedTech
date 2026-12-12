@@ -19,6 +19,7 @@ info:
     Визиты, история, документы, платежи и бонусы пациента возвращаются по всей выбранной клинике — из каждого её филиала,
     где МИС дала пациенту эту функцию; branch_id в строке показывает филиал. При смене филиала внутри клиники эти
     списки не меняются, при смене клиники — перезагрузите их.
+    Анализы и медиа также доступны по клинике из филиалов с соответствующими правами.
     После обрыва связи проверьте статус операции в МИС перед повтором с тем же Idempotency-Key.
 tags:
 - {name: Вход, description: Демо-МИС}
@@ -447,18 +448,15 @@ paths:
       tags: [Пациент]
       summary: Отменить визит по правилам клиники
       operationId: cancelVisit
-      x-planned: true
+      description: Отмена доступна при can_cancel. Повтор с тем же ключом сначала проверяет результат в МИС.
       security:
       - HTTPBearer: []
       parameters:
+      - {$ref: '#/components/parameters/PatientVisitId'}
+      - {$ref: '#/components/parameters/IdempotencyKey'}
       - {$ref: '#/components/parameters/Role'}
       - {$ref: '#/components/parameters/ClinicId'}
       - {$ref: '#/components/parameters/BranchId'}
-      - {$ref: '#/components/parameters/IdempotencyKey'}
-      - name: visit_id
-        in: path
-        required: true
-        schema: {type: string}
       responses:
         '200':
           description: Успешный ответ
@@ -475,18 +473,15 @@ paths:
       tags: [Пациент]
       summary: Перенести запись на другой слот
       operationId: rescheduleVisit
-      x-planned: true
+      description: Выберите филиал визита и окно той же услуги. При 409 прежняя запись сохраняется. Для другого окна нужен новый ключ. Повтор с тем же ключом сначала проверяет результат в МИС.
       security:
       - HTTPBearer: []
       parameters:
+      - {$ref: '#/components/parameters/PatientVisitId'}
+      - {$ref: '#/components/parameters/IdempotencyKey'}
       - {$ref: '#/components/parameters/Role'}
       - {$ref: '#/components/parameters/ClinicId'}
       - {$ref: '#/components/parameters/BranchId'}
-      - {$ref: '#/components/parameters/IdempotencyKey'}
-      - name: visit_id
-        in: path
-        required: true
-        schema: {type: string}
       requestBody:
         required: true
         content:
@@ -534,7 +529,7 @@ paths:
       tags: [Пациент]
       summary: Результаты анализов и файлы
       operationId: analyses
-      x-planned: true
+      description: date — дата исследования. Файлы из document_ids скачиваются через downloadDocument с правами analyses и documents.
       security:
       - HTTPBearer: []
       parameters:
@@ -559,6 +554,10 @@ paths:
       tags: [Пациент]
       summary: Документы и медиа клиники
       operationId: documents
+      description: |-
+        Для медиа kind равен photo, video или ultrasound. По visit_id доступны материалы последнего
+        подходящего приёма с опубликованным протоколом. Без связи visit_id равен null, используйте
+        список без фильтра. Файлы анализов имеют kind=study.
       security:
       - HTTPBearer: []
       parameters:
@@ -595,6 +594,10 @@ paths:
       responses:
         '200':
           description: Файл из МИС
+          headers:
+            X-Clinic-Id: {schema: {type: string}}
+            X-Branch-Id: {schema: {type: string}}
+            X-Document-Date: {schema: {type: string, format: date}}
           content:
             application/octet-stream:
               schema: {type: string, format: binary}
@@ -1436,6 +1439,7 @@ components:
       schema: {type: string}
     PatientVisitStatus:
       name: status
+      description: upcoming и past — предстоящие и прошедшие визиты по времени МИС. Также доступен точный статус, например cancelled.
       in: query
       required: false
       schema: {anyOf: [{type: string}, {type: 'null'}]}

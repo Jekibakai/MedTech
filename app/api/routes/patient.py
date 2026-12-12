@@ -11,6 +11,7 @@ from pydantic import BaseModel, TypeAdapter
 from app.api.dependencies import IdempotencyKey, MyDoc, require_role
 from app.api.errors import ERRORS, error
 from app.integrations.mydoc.models import Doctor, RequestContext, Service, Slot
+from app.services.doctor import Analysis
 from app.services.patient import BookingPreview, Document, Entry, Home, PatientService, Visit
 
 router = APIRouter(prefix="/patient", tags=["Пациент"])
@@ -18,6 +19,7 @@ router = APIRouter(prefix="/patient", tags=["Пациент"])
 BookingContext = Annotated[RequestContext, Depends(require_role("patient", "booking"))]
 VisitsContext = Annotated[RequestContext, Depends(require_role("patient", "visits"))]
 HistoryContext = Annotated[RequestContext, Depends(require_role("patient", "history"))]
+AnalysesContext = Annotated[RequestContext, Depends(require_role("patient", "analyses"))]
 DocumentsContext = Annotated[RequestContext, Depends(require_role("patient", "documents"))]
 
 
@@ -106,9 +108,27 @@ async def visit(ctx: VisitsContext, client: MyDoc, visit_id: str) -> Visit:
     return await PatientService(client, ctx).visit(await client.patient_visit(ctx, visit_id))
 
 
+@router.post("/visits/{visit_id}/cancel", operation_id="cancelVisit")
+async def cancel(ctx: VisitsContext, client: MyDoc, visit_id: str, key: IdempotencyKey) -> Visit:
+    return await PatientService(client, ctx).change_visit(visit_id, key)
+
+
+@router.post("/visits/{visit_id}/reschedule", operation_id="rescheduleVisit", response_model=Visit)
+async def reschedule(
+    ctx: VisitsContext, client: MyDoc, visit_id: str, data: SlotChoice, key: IdempotencyKey
+) -> Visit | JSONResponse:
+    result = await PatientService(client, ctx).reschedule(visit_id, data.slot_id, key)
+    return slot_taken(result) if isinstance(result, list) else result
+
+
 @router.get("/history", operation_id="history")
 async def history(ctx: HistoryContext, client: MyDoc, visit_id: str | None = None) -> list[Entry]:
     return await PatientService(client, ctx).history(visit_id)
+
+
+@router.get("/analyses", operation_id="analyses", response_model=list[Analysis])
+async def analyses(ctx: AnalysesContext, client: MyDoc) -> list[dict]:
+    return await client.patient_analyses(ctx)
 
 
 @router.get("/documents", operation_id="documents")
@@ -124,9 +144,14 @@ async def documents(
     response_class=Response,
     responses={
         200: {
+            "headers": {
+                "X-Clinic-Id": {"schema": {"type": "string"}},
+                "X-Branch-Id": {"schema": {"type": "string"}},
+                "X-Document-Date": {"schema": {"type": "string", "format": "date"}},
+            },
             "content": {
                 "application/octet-stream": {"schema": {"type": "string", "format": "binary"}}
-            }
+            },
         }
     },
 )
@@ -134,18 +159,24 @@ async def download(ctx: DocumentsContext, client: MyDoc, document_id: str) -> Re
     content = await client.download_document(ctx, document_id)
     docs = await PatientService(client, ctx).documents(None)
     doc = next((d for d in docs if d.id == document_id), None)
+    if doc is None or doc.clinic_id != ctx.clinic_id:
+        return error("access_denied")
     return Response(
         content,
         media_type="application/octet-stream",
-        headers={"Content-Disposition": attachment(doc, document_id), "Cache-Control": "no-store"},
+        headers={
+            "Content-Disposition": attachment(doc, document_id),
+            "Cache-Control": "no-store",
+            "X-Clinic-Id": doc.clinic_id,
+            "X-Branch-Id": doc.branch_id,
+            "X-Document-Date": doc.date.isoformat(),
+        },
     )
 
 
-def attachment(doc: Document | None, document_id: str) -> str:
+def attachment(doc: Document, document_id: str) -> str:
     """Имя файла для телефона: кириллица — в filename* (RFC 6266), латиница — запасное имя."""
-    extension = (mimetypes.guess_extension(doc.media_type) if doc else None) or ""
+    extension = mimetypes.guess_extension(doc.media_type) or ""
     fallback = re.sub(r"[^A-Za-z0-9._-]", "_", document_id) + extension
-    if doc is None:
-        return f'attachment; filename="{fallback}"'
     name = f"{doc.name} {doc.date.isoformat()}{extension}"
     return f"attachment; filename=\"{fallback}\"; filename*=UTF-8''{quote(name)}"

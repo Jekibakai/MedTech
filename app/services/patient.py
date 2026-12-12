@@ -7,9 +7,10 @@ from app.integrations.mydoc.client import (
     AccessDeniedError,
     MyDocClient,
     NotFoundError,
+    SlotTakenError,
     UnavailableError,
 )
-from app.integrations.mydoc.models import Booking, RequestContext, Slot
+from app.integrations.mydoc.models import Booking, RequestContext, Slot, VisitOptions
 from app.services.booking import MAX_ALTERNATIVES, BookingService
 
 
@@ -95,9 +96,10 @@ class PatientService:
                         )
         raise AccessDeniedError
 
-    async def visit(self, booking: Booking) -> Visit:
+    async def visit(self, booking: Booking, options: VisitOptions | None = None) -> Visit:
         if booking.patient_id != self.ctx.user_id:
             raise AccessDeniedError
+        options = options or await self.client.visit_options(self.ctx, booking)
         info = await self._details(booking.slot)
         return Visit(
             booking.id,
@@ -108,8 +110,8 @@ class PatientService:
             info.address,
             info.doctor,
             info.service,
-            can_cancel=False,
-            can_reschedule=False,
+            can_cancel=options.can_cancel,
+            can_reschedule=options.can_reschedule,
         )
 
     async def home(self) -> Home:
@@ -117,11 +119,42 @@ class PatientService:
         return Home(await self.visit(booking) if booking else None)
 
     async def visits(self, status: str | None) -> list[Visit]:
-        return [
-            await self.visit(b)
-            for b in await self.client.patient_visits(self.ctx)
-            if status is None or b.status == status
-        ]
+        result = []
+        for booking in await self.client.patient_visits(self.ctx):
+            options = await self.client.visit_options(self.ctx, booking)
+            if (
+                status is None
+                or booking.status == status
+                or (status == "upcoming" and options.upcoming)
+                or (status == "past" and options.past)
+            ):
+                result.append(await self.visit(booking, options))
+        return result
+
+    async def change_visit(self, visit_id: str, key: str, slot_id: str | None = None) -> Visit:
+        async def lookup() -> Booking | None:
+            return await self.client.find_visit_operation(self.ctx, visit_id, slot_id, key)
+
+        previous = await lookup()
+        if previous:
+            return await self.visit(previous)
+        try:
+            if slot_id is None:
+                booking = await self.client.cancel_visit(self.ctx, visit_id, key)
+            else:
+                booking = await self.client.reschedule_visit(self.ctx, visit_id, slot_id, key)
+        except UnavailableError:
+            booking = await lookup()
+            if booking is None:
+                raise
+        return await self.visit(booking)
+
+    async def reschedule(self, visit_id: str, slot_id: str, key: str) -> Visit | list[Slot]:
+        try:
+            return await self.change_visit(visit_id, key, slot_id)
+        except SlotTakenError:
+            slot = await self.client.patient_slot(self.ctx, slot_id)
+            return await self._alternatives(slot)
 
     async def slots(self, service_id: str, doctor_id: str, start: date, end: date) -> list[Slot]:
         doctors = await self.client.patient_doctors(self.ctx, service_id)
@@ -142,9 +175,12 @@ class PatientService:
         available = await self.client.get_slot(slot_id)
         if available is not None:
             return await self._details(available)
+        return await self._alternatives(slot)
+
+    async def _alternatives(self, slot: Slot) -> list[Slot]:
         day = slot.start.date()
         slots = await self.slots(slot.service_id, slot.doctor_id, day, day + timedelta(days=2))
-        return [s for s in slots if s.id != slot_id][:MAX_ALTERNATIVES]
+        return [s for s in slots if s.id != slot.id and self._in_branch(s)][:MAX_ALTERNATIVES]
 
     async def status(self, key: str) -> Visit:
         found = await self.client.find_booking(patient_id=self.ctx.user_id, idempotency_key=key)
