@@ -1,0 +1,10 @@
+**
+!pyproject.toml
+!uv.lock
+!main.py
+!app/
+!app/**/*.py
+!docs/api/openapi.yaml
+.env*
+**/.env*
+**/__pycache__/

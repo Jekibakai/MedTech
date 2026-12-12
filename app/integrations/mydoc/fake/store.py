@@ -25,6 +25,7 @@ from app.integrations.mydoc.models import (
 from . import patient
 from .doctor import DOCTOR_FEATURES, DOCTOR_PHONE, demo_doctors
 from .patient import PATIENT_FEATURES, PATIENT_PHONE
+from .uploads import StoredUpload
 
 ALMATY = ZoneInfo("Asia/Almaty")
 YEAR = 2026
@@ -98,6 +99,8 @@ class DemoStore:
     taken: set[str] = field(default_factory=set)
     calls: list[str] = field(default_factory=list)
     faults: dict[str, str] = field(default_factory=dict)
+    # MYDOC_FAKE_SHOW_CODES: код врача в stderr, мимо логов. Только локальная проверка.
+    show_codes: bool = False
 
     # Демо-пароли вымышлены. В реальном клиенте их проверяет только МИС.
     accounts: dict[str, tuple[str, str]] = field(
@@ -134,6 +137,8 @@ class DemoStore:
     )
     studies: dict[str, patient.Study] = field(default_factory=dict, repr=False)
     media: dict[str, patient.StudyMedia] = field(default_factory=dict, repr=False)
+    upload_keys: dict[tuple[str, str], str] = field(default_factory=dict, repr=False)
+    uploads: dict[str, StoredUpload] = field(default_factory=dict, repr=False)
     patient_files: dict[str, tuple[str, str, str, str]] = field(default_factory=dict, repr=False)
     bonuses: dict[tuple[str, str], list[dict]] = field(default_factory=dict, repr=False)
     payments: dict[str, dict] = field(default_factory=dict, repr=False)

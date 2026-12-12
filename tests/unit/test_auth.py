@@ -1,5 +1,3 @@
-import re
-
 import pytest
 from fastapi.testclient import TestClient
 from starlette.datastructures import State
@@ -118,7 +116,21 @@ def request_code(api, capsys):
     assert result.json() == {"expires_in": 180}
     output = capsys.readouterr().out
     assert DOCTOR["phone"] not in output
-    return re.search(r"OTP ([0-9]{6})", output)[1]
+    code = app.state.mydoc.codes[DOCTOR["phone"]][0]
+    assert code not in output
+    return code
+
+
+def test_doctor_code_shown_only_when_enabled(api, capsys):
+    request_code(api, capsys)
+    assert capsys.readouterr().err == ""
+    app.state.mydoc.show_codes = True
+    api.post("auth/doctor/code/request", json={"phone": DOCTOR["phone"]})
+    captured = capsys.readouterr()
+    code = app.state.mydoc.codes[DOCTOR["phone"]][0]
+    assert f"Код врача для входа: {code}" in captured.err
+    assert DOCTOR["phone"] not in captured.err + captured.out
+    assert verify(api, code).status_code == 200
 
 
 def verify(api, code, phone=DOCTOR["phone"]):

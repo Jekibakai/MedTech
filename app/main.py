@@ -3,24 +3,45 @@
 from pathlib import Path
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.responses import FileResponse, HTMLResponse
 
 from app.api.errors import install_handlers
-from app.api.routes import ai, auth, bonuses, context, doctor, patient, payments
-from app.core.config import get_settings
+from app.api.routes import ai, auth, bonuses, context, doctor, patient, payments, uploads
+from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
 from app.integrations.mydoc.fake import FakeMyDocClient
 from app.services.auth import Sessions
+
+
+def install_cors(server: FastAPI, config: Settings) -> None:
+    if config.panel_origin:
+        server.add_middleware(
+            CORSMiddleware,
+            allow_origins=[config.panel_origin],
+            allow_methods=["GET", "POST", "PUT", "PATCH"],
+            allow_headers=[
+                "Authorization",
+                "Content-Type",
+                "X-Role",
+                "X-Clinic-Id",
+                "X-Branch-Id",
+                "Idempotency-Key",
+            ],
+        )
+
 
 settings = get_settings()
 configure_logging(settings.log_level)
 contract = Path(__file__).resolve().parents[1] / "docs/api/openapi.yaml"
 
 app = FastAPI(title="MyDoc Gateway", version="0.1.0", docs_url=None)
+install_cors(app, settings)
 app.state.mydoc = FakeMyDocClient.with_visits() if settings.mydoc_use_fake else None
 if settings.mydoc_use_fake:
     app.state.mydoc.faults.update(settings.mydoc_fake_faults)
+    app.state.mydoc.show_codes = settings.mydoc_fake_show_codes
 app.state.sessions = Sessions()
 install_handlers(app)
 for router in (
@@ -29,6 +50,7 @@ for router in (
     patient.router,
     bonuses.router,
     payments.router,
+    uploads.router,
     doctor.router,
     ai.router,
 ):

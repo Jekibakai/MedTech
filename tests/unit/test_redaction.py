@@ -101,3 +101,70 @@ def test_iin_and_medical_fields_never_reach_the_log() -> None:
     assert mask_text("ИИН 900101300123") == "ИИН ***0123"
     masked = redact({"iin": "900101300123", "complaints": "болит голова", "clinic": "Арай"})
     assert masked == {"iin": REDACTED, "complaints": REDACTED, "clinic": "Арай"}
+
+
+def test_upload_and_auth_fields_are_private():
+    fields = dict.fromkeys(
+        [
+            "filename",
+            "file",
+            "body",
+            "patient_name",
+            "phone",
+            "mydoc_api_key",
+            "Idempotency-Key",
+            "exception",
+            "doctor_otp",
+        ],
+        "private",
+    )
+    assert set(redact(fields).values()) == {REDACTED}
+    for value in ["Bearer private", "token=private", "password: private", "api_key=private"]:
+        assert "private" not in mask_text(value)
+    record = logging.makeLogRecord({"name": "uvicorn.access", "msg": "GET /private"})
+    assert not RedactingFilter().filter(record)
+
+
+def _fail_with_patient_data() -> None:
+    try:
+        raise KeyError("ИИН 900101300123")
+    except KeyError as exc:
+        raise ValueError("bad phone +77011234567, жалобы: болит голова") from exc
+
+
+def test_traceback_keeps_location_but_hides_messages() -> None:
+    stream = io.StringIO()
+    handler = logging.StreamHandler(stream)
+    handler.addFilter(RedactingFilter())
+    logger = logging.getLogger("traceback-test")
+    logger.addHandler(handler)
+    logger.propagate = False
+    try:
+        try:
+            _fail_with_patient_data()
+        except ValueError:
+            logger.exception("boom")
+    finally:
+        logger.removeHandler(handler)
+
+    output = stream.getvalue()
+    assert "builtins.ValueError: [redacted]" in output
+    assert "builtins.KeyError: [redacted]" in output
+    assert "in _fail_with_patient_data" in output and "test_redaction.py:" in output
+    for secret in ("77011234567", "900101300123", "болит голова"):
+        assert secret not in output
+
+
+def test_structlog_exception_keeps_location(capsys: pytest.CaptureFixture[str]) -> None:
+    configure_logging("INFO")
+    try:
+        _fail_with_patient_data()
+    except ValueError:
+        structlog.get_logger("t").exception("failed")
+    output = capsys.readouterr().out.strip().splitlines()[-1]
+    line = json.loads(output)
+    assert "builtins.ValueError: [redacted]" in line["traceback"]
+    assert "in _fail_with_patient_data" in line["traceback"]
+    for secret in ("77011234567", "900101300123", "болит голова"):
+        assert secret not in output
+    structlog.reset_defaults()

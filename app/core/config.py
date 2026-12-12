@@ -4,7 +4,7 @@ from decimal import Decimal
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import SecretStr
+from pydantic import HttpUrl, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Цена за 1 млн токенов, USD (C-02 §8 Angime). Неизвестная модель — расход только в токенах.
@@ -23,6 +23,26 @@ class Settings(BaseSettings):
     environment: str = "local"
     log_level: str = "INFO"
 
+    panel_origin: str = ""
+
+    @field_validator("panel_origin")
+    @classmethod
+    def https_origin(cls, value: str) -> str:
+        if not value:
+            return ""
+        url = HttpUrl(value)
+        if (
+            url.scheme != "https"
+            or url.username
+            or url.password
+            or "*" in value
+            or url.path != "/"
+            or url.query is not None
+            or url.fragment is not None
+        ):
+            raise ValueError("PANEL_ORIGIN must be a single HTTPS origin")
+        return str(url).rstrip("/")
+
     # --- МИС MyDoc (Q-01, Q-02: документация и тестовый контур ещё не получены) ---
     mydoc_base_url: str = ""
     mydoc_api_key: SecretStr | None = None
@@ -30,6 +50,9 @@ class Settings(BaseSettings):
     # Пока API нет — демо-данные «Арай» и «Самал» (`integrations/mydoc/fake.py`).
     mydoc_use_fake: bool = True
     mydoc_fake_faults: dict[str, Literal["failure", "timeout", "lost_response"]] = {}
+    # Только для локальной проверки входа врача по коду: демо-МИС печатает код в stderr.
+    # По умолчанию выключено, с настоящим MyDoc не работает (код приходит в WhatsApp).
+    mydoc_fake_show_codes: bool = False
 
     # --- LLM: агент записи, черновик протокола, сводки (OpenAI-совместимый Responses API) ---
     llm_api_key: SecretStr | None = None

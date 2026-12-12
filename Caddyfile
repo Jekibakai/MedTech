@@ -1,0 +1,9 @@
+{
+	log {
+		exclude http.log.access http.log.error
+	}
+}
+
+{$GATEWAY_DOMAIN} {
+	reverse_proxy gateway:8000
+}

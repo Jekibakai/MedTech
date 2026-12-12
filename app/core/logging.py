@@ -5,7 +5,7 @@ from typing import Any
 
 import structlog
 
-from app.core.redaction import RedactingFilter, redact_processor
+from app.core.redaction import RedactingFilter, redact_processor, safe_exc_info_processor
 
 
 def configure_logging(level: str = "INFO") -> None:
@@ -26,6 +26,7 @@ def configure_logging(level: str = "INFO") -> None:
             structlog.contextvars.merge_contextvars,
             structlog.processors.add_log_level,
             structlog.processors.TimeStamper(fmt="iso", utc=True),
+            safe_exc_info_processor,
             structlog.processors.format_exc_info,
             redact_processor,
             structlog.processors.JSONRenderer(),
