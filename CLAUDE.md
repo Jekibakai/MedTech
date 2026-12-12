@@ -50,7 +50,15 @@ uv run ruff check app tests && uv run ruff format app tests   # линтер и 
 ```
 - Тесты ИИ пишутся на `ScriptedProvider` (`app/ai/providers/fake.py`) и `FakeMyDocClient` — без сети.
 - CI: `.github/workflows/ci.yml` — ruff + pytest на каждый push и PR.
-- Демо-учётки и запуск шлюза для телефона — `memory-bank/team-plan.md` → «Старт B и C». Команды `mobile/` — дописать сюда, когда B создаст проект.
+- Демо-учётки и запуск шлюза для телефона — `memory-bank/team-plan.md` → «Старт B и C».
+- Мобильное приложение (`mobile/`, подробно — `mobile/README.md`):
+```bash
+cd mobile && npm install && cp .env.example .env.local   # EXPO_PUBLIC_API_URL = IP ноутбука
+npm run typecheck                        # tsc --noEmit
+npm run gen:api                          # типы из docs/api/openapi.yaml после смены контракта
+npm run build:dev:android                # dev-сборка EAS (ios — build:dev:ios)
+npm start                                # Metro для dev-сборки
+```
 
 ### Локальное демо на телефонах
 При первом запуске создайте `.env` из примера и оставьте `MYDOC_USE_FAKE=true`. Используйте только вымышленные данные. В режиме `false` до реализации A5 запросы к МИС дают 503, хотя сам шлюз жив. В образ попадают только код, зависимости и контракт.

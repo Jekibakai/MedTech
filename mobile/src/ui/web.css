@@ -1,0 +1,21 @@
+:root {
+  color-scheme: dark;
+  background: #15121f;
+  scrollbar-color: #504961 #15121f;
+}
+
+/* The entire Field, including the icon, carries the focus ring. */
+#root input:focus, #root textarea:focus {
+  outline: none;
+}
+
+#root :is([role="button"], [role="tab"], [role="radio"], [role="checkbox"], a):focus-visible {
+  outline: 2px solid #d5bfff;
+  outline-offset: -3px;
+}
+
+@media (hover: hover) {
+  #root :is([role="button"], [role="tab"], [role="radio"], a):not([aria-disabled="true"]):hover {
+    filter: brightness(1.12);
+  }
+}

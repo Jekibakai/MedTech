@@ -25,6 +25,7 @@ info:
 tags:
 - {name: Вход, description: Демо-МИС}
 - {name: Контекст, description: Демо-МИС}
+- {name: Профиль, description: Планируется · обе роли}
 - {name: Пациент, description: Демо-МИС · роль patient}
 - {name: Врач, description: Демо-МИС · роль doctor}
 - {name: Чат, description: Планируется · роль patient}
@@ -177,6 +178,82 @@ paths:
         '422': {$ref: '#/components/responses/Validation'}
         '401': {$ref: '#/components/responses/Expired'}
         '403': {$ref: '#/components/responses/Denied'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/auth/patient/first-login:
+    post:
+      tags: [Вход]
+      summary: Первый вход пациента — поиск карты в МИС по ИИН
+      description: >-
+        ИИН — основной ключ, телефон и ФИО помогают сверить совпадение. Карта найдена однозначно →
+        MyDoc создаёт учётную запись со случайным паролем и отправляет его на номер WhatsApp (Q-14).
+        ИИН не найден, данные не совпали или найдено несколько карт → verification_required:
+        доступ не выдаётся, пациента направляют на процедуру проверки MyDoc (Q-09).
+        Ответ не раскрывает чужие данные и не подтверждает, чья карта найдена.
+      operationId: patient_first_login
+      x-planned: true
+      requestBody:
+        content:
+          application/json:
+            example: {iin: '900101300017', phone: '+77000000001', full_name: Алия Серікова}
+            schema: {$ref: '#/components/schemas/FirstLogin'}
+        required: true
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/FirstLoginResult'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/profile:
+    get:
+      tags: [Профиль]
+      summary: Личные и контактные данные из МИС для выбранной роли и клиники
+      operationId: get_profile
+      x-planned: true
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Profile'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    patch:
+      tags: [Профиль]
+      summary: Изменить поля профиля, которые разрешает MyDoc
+      description: Принимаются только поля из editable_fields; остальные — 403 access_denied.
+      operationId: update_profile
+      x-planned: true
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      requestBody:
+        content:
+          application/json:
+            example: {email: aliya@example.kz}
+            schema: {$ref: '#/components/schemas/ProfileUpdate'}
+        required: true
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Profile'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '422': {$ref: '#/components/responses/Validation'}
         '503': {$ref: '#/components/responses/Unavailable'}
   /health:
     get:
@@ -1197,6 +1274,74 @@ components:
         code: {type: string, pattern: '^[0-9]{6}$'}
       type: object
       required: [phone, code]
+    FirstLogin:
+      properties:
+        iin: {type: string, pattern: '^[0-9]{12}$', description: ИИН, 12 цифр с контрольным разрядом.}
+        phone:
+          type: string
+          pattern: ^\+[1-9][0-9]{7,14}$
+          examples: ['+77000000001']
+        full_name: {type: string, minLength: 1, maxLength: 200}
+      type: object
+      required: [iin, phone, full_name]
+    FirstLoginResult:
+      properties:
+        status:
+          type: string
+          enum: [account_created, already_registered, verification_required]
+        reason:
+          anyOf:
+          - {type: string, enum: [iin_not_found, data_mismatch, multiple_cards]}
+          - {type: 'null'}
+          description: Только при verification_required.
+      type: object
+      required: [status, reason]
+      example: {status: account_created, reason: null}
+    ProfileField:
+      type: string
+      enum: [full_name, iin, birth_date, phone, email, address]
+    Profile:
+      properties:
+        full_name: {type: string}
+        iin:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+          description: Маскированный ИИН, например 9001******17.
+        birth_date:
+          anyOf:
+          - {type: string, format: date}
+          - {type: 'null'}
+        phone: {type: string}
+        email:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+        address:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+        editable_fields:
+          description: Поля, которые MyDoc разрешает менять этому пользователю.
+          items: {$ref: '#/components/schemas/ProfileField'}
+          type: array
+      type: object
+      required: [full_name, iin, birth_date, phone, email, address, editable_fields]
+      example:
+        full_name: Алия Серікова
+        iin: 9001******17
+        birth_date: '1990-01-01'
+        phone: '+77000000001'
+        email: null
+        address: null
+        editable_fields: [email, address]
+    ProfileUpdate:
+      properties:
+        email: {type: string, format: email, maxLength: 254}
+        address: {type: string, minLength: 1, maxLength: 300}
+      type: object
+      minProperties: 1
+      additionalProperties: false
     VisitSummary:
       properties:
         id: {type: string}

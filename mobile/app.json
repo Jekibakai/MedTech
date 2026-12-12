@@ -1,0 +1,66 @@
+{
+  "expo": {
+    "name": "MyDoc",
+    "slug": "mydoc",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/images/mydoc.png",
+    "web": {
+      "favicon": "./assets/images/mydoc-favicon.png"
+    },
+    "scheme": "mydoc",
+    "locales": {
+      "ru": "./src/i18n/permissions.ru.json",
+      "kk": "./src/i18n/permissions.kk.json"
+    },
+    "userInterfaceStyle": "dark",
+    "ios": {
+      "bundleIdentifier": "kz.mydoc.app",
+      "supportsTablet": false,
+      "config": {
+        "usesNonExemptEncryption": false
+      }
+    },
+    "android": {
+      "package": "kz.mydoc.app",
+      "adaptiveIcon": {
+        "backgroundColor": "#9061F4",
+        "foregroundImage": "./assets/images/mydoc-pulse.png",
+        "monochromeImage": "./assets/images/mydoc-pulse.png"
+      },
+      "permissions": [
+        "android.permission.INTERNET",
+        "android.permission.ACCESS_NETWORK_STATE"
+      ],
+      "predictiveBackGestureEnabled": false
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#15121F",
+          "image": "./assets/images/mydoc-mark.png",
+          "imageWidth": 76
+        }
+      ],
+      "expo-secure-store",
+      "expo-localization",
+      "expo-sharing",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Запись приёма с согласия пациента / Пациенттің келісімімен қабылдауды жазу",
+          "enableBackgroundRecording": false,
+          "enableBackgroundPlayback": false
+        }
+      ],
+      "expo-asset",
+      "./scripts/with-local-gateway.js"
+    ],
+    "experiments": {
+      "typedRoutes": true,
+      "reactCompiler": true
+    }
+  }
+}
