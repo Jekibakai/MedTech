@@ -26,6 +26,7 @@ from app.integrations.mydoc.models import (
     Role,
     RoleAccess,
     Service,
+    SignatureImages,
     Slot,
     VisitSummary,
 )
@@ -278,6 +279,12 @@ class FakeMyDocClient(DemoStore):
     def move(self, slot_id: str, start: datetime) -> None:
         """Тест: администратор перенёс время."""
         self.slots = [replace(s, start=start) if s.id == slot_id else s for s in self.slots]
+        # Визит содержит неизменяемый снимок слота. Обновляем обе стороны переноса.
+        moved = next((s for s in self.slots if s.id == slot_id), None)
+        if moved:
+            for i, booking in enumerate(self.bookings):
+                if booking.slot.id == slot_id and booking.status in {"created", "confirmed"}:
+                    self.bookings[i] = replace(booking, slot=moved)
 
     # Кабинет пациента (A2)
     @mis_call
@@ -408,7 +415,13 @@ class FakeMyDocClient(DemoStore):
         raise NotImplementedError
 
     @mis_call
-    async def set_visit_status(self, ctx: RequestContext, visit_id: str, status: str) -> dict:
+    async def set_visit_status(
+        self, ctx: RequestContext, visit_id: str, status: str, idempotency_key: str
+    ) -> dict:
+        if ctx.role == "doctor":
+            return DoctorCabinet(self, ctx, "visit_status").set_status(
+                visit_id, status, idempotency_key
+            )
         raise NotImplementedError
 
     @mis_call
@@ -452,3 +465,31 @@ class FakeMyDocClient(DemoStore):
         if ctx.role == "doctor":
             return DoctorCabinet(self, ctx, "protocols").publish(visit_id, idempotency_key)
         raise NotImplementedError
+
+    @mis_call
+    async def find_visit_status_operation(
+        self, ctx: RequestContext, visit_id: str, status: str, idempotency_key: str
+    ) -> dict | None:
+        return DoctorCabinet(self, ctx, "visit_status").find_status(
+            visit_id, status, idempotency_key
+        )
+
+    @mis_call
+    async def download_chart_document(
+        self, ctx: RequestContext, patient_id: str, document_id: str
+    ) -> tuple[dict, bytes]:
+        return DoctorCabinet(self, ctx, "chart").download(patient_id, document_id)
+
+    @mis_call
+    async def sign_protocol(
+        self, ctx: RequestContext, visit_id: str, images: SignatureImages, idempotency_key: str
+    ) -> dict:
+        return DoctorCabinet(self, ctx, "protocols").sign(visit_id, images, idempotency_key)
+
+    @mis_call
+    async def find_signature_operation(
+        self, ctx: RequestContext, visit_id: str, images: SignatureImages, idempotency_key: str
+    ) -> dict | None:
+        return DoctorCabinet(self, ctx, "protocols").find_signature(
+            visit_id, images, idempotency_key
+        )

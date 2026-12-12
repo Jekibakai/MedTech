@@ -1,3 +1,5 @@
+from base64 import b64decode, b64encode
+from binascii import crc32
 from dataclasses import replace
 from datetime import date
 
@@ -246,3 +248,149 @@ def test_key_bound_to_visit_and_template_validation(api, mis):
     before = api.get(path).json()
     assert api.put(path, headers=SAVE, json=data).status_code == 422
     assert api.get(path).json() == before
+
+
+STATUS = f"doctor/visits/{VISIT}/status"
+SCHEDULE = "doctor/schedule?date=2026-12-19"
+ARRIVAL = {"Idempotency-Key": "arrival"}
+
+
+def test_status_transitions_and_replay(api, mis):
+    (visit,) = api.get(SCHEDULE).json()
+    assert visit["allowed_statuses"] == ["arrived", "no_show"]
+    assert all(
+        not row["allowed_statuses"] for row in api.get("doctor/schedule?date=2026-12-16").json()
+    )
+    assert api.patch(STATUS, json={"status": "arrived"}).status_code == 422
+    invalid = api.patch(STATUS, headers=ARRIVAL, json={"status": "completed"})
+    assert invalid.status_code == 422
+    assert "переход" in invalid.json()["error"]["message"].lower()
+    assert api.get(SCHEDULE).json() == [visit]
+
+    arrived = api.patch(STATUS, headers=ARRIVAL, json={"status": "arrived"}).json()
+    assert arrived["status"] == "arrived" and arrived["allowed_statuses"] == ["in_progress"]
+    assert api.patch(STATUS, headers=ARRIVAL, json={"status": "in_progress"}).status_code == 422
+    started = api.patch(
+        STATUS, headers={"Idempotency-Key": "begin"}, json={"status": "in_progress"}
+    )
+    assert started.json()["allowed_statuses"] == ["completed"]
+    done = api.patch(STATUS, headers={"Idempotency-Key": "finish"}, json={"status": "completed"})
+    assert done.json()["allowed_statuses"] == [] and done.json()["status"] == "completed"
+    assert api.patch(STATUS, headers=ARRIVAL, json={"status": "arrived"}).json() == arrived
+    assert api.get(SCHEDULE).json() == [done.json()]
+    assert sum(v.id == VISIT for v in mis.bookings) == 1
+
+
+def test_no_show_after_timeout(api, mis):
+    mis.faults["set_visit_status"] = "timeout"
+    data = {"status": "no_show"}
+    assert api.patch(STATUS, headers=ARRIVAL, json=data).status_code == 503
+    assert mis.calls[-2:] == ["set_visit_status", "find_visit_status_operation"]
+    assert api.get(SCHEDULE).json()[0]["status"] == "confirmed"
+    mis.faults["set_visit_status"] = "lost_response"
+    response = api.patch(STATUS, headers=ARRIVAL, json=data)
+    assert mis.calls[-2:] == ["set_visit_status", "find_visit_status_operation"]
+    assert response.json()["status"] == "no_show" and not response.json()["allowed_statuses"]
+    assert api.get(SCHEDULE).json() == [response.json()]
+    assert api.patch(STATUS, headers=ARRIVAL, json=data).json() == response.json()
+    assert mis.calls.count("set_visit_status") == 2
+
+
+def test_status_requires_branch_permission_even_on_replay(api, mis):
+    data = {"status": "arrived"}
+    for clinic, branch in (("samal", "samal-main"), ("arai", "arai-north")):
+        headers = {**ARRIVAL, "X-Clinic-Id": clinic, "X-Branch-Id": branch}
+        denied(api.patch(STATUS, headers=headers, json=data))
+    foreign = "doctor/visits/visit-past-s-arai-north-1218-1400/status"
+    denied(api.patch(foreign, headers=ARRIVAL, json=data))
+    assert api.patch(STATUS, headers=ARRIVAL, json=data).status_code == 200
+    mis.grants["dana"]["doctor"]["arai-center"] = ("schedule",)
+    denied(api.patch(STATUS, headers=ARRIVAL, json=data))
+    (visit,) = api.get(SCHEDULE).json()
+    assert not visit["allowed_statuses"] and visit["status"] == "arrived"
+
+
+PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+SIGN = {"Idempotency-Key": "sign"}
+IMAGES = {"signature_png": PNG, "stamp_png": PNG}
+
+
+def png_of_size(size):
+    # Добавляем корректный вспомогательный блок перед IEND, не меняя пиксели.
+    raw = b64decode(PNG)
+    length = size - len(raw) - 12
+    chunk = b"tEXtComment\x00" + b"x" * (length - 8)
+    block = length.to_bytes(4) + chunk + crc32(chunk).to_bytes(4)
+    return b64encode(raw[:-12] + block + raw[-12:]).decode()
+
+
+def test_png_size_boundary_and_key_bound_to_images(api, mis):
+    path = PROTOCOL + "/sign"
+    api.put(PROTOCOL, headers=SAVE, json=BODY)
+    images = {**IMAGES, "stamp_png": png_of_size(1024 * 1024)}
+    assert api.post(path, headers=SIGN, json=images).status_code == 200
+    assert api.post(path, headers=SIGN, json=IMAGES).status_code == 422
+    stored = mis.protocol_signatures[VISIT]
+    assert stored.signature == b64decode(PNG) and len(stored.stamp) == 1024 * 1024
+
+
+def test_sign_saved_version_and_publish(api, mis):
+    path = PROTOCOL + "/sign"
+    assert api.post(path, headers=SIGN, json=IMAGES).status_code == 404
+    assert not api.put(PROTOCOL, headers=SAVE, json=BODY).json()["signed"]
+    mis.faults["sign_protocol"] = "lost_response"
+    signed = api.post(path, headers=SIGN, json=IMAGES)
+    assert signed.status_code == 200 and signed.json()["signed"]
+    assert PNG not in signed.text and api.get(PROTOCOL).json() == signed.json()
+    assert mis.protocol_signatures[VISIT].signature == b64decode(PNG)
+    assert mis.protocol_signatures[VISIT].stamp == b64decode(PNG)
+    assert api.post(PROTOCOL + "/publish", headers=PUBLISH).json()["signed"]
+    assert api.post(path, headers={"Idempotency-Key": "late"}, json=IMAGES).status_code == 422
+    edited = {**BODY, "fields": {**BODY["fields"], "conclusion": "Уточнение"}}
+    assert not api.put(PROTOCOL, headers={"Idempotency-Key": "edit"}, json=edited).json()["signed"]
+    assert api.post(path, headers=SIGN, json=IMAGES).json() == signed.json()
+    assert not api.get(PROTOCOL).json()["signed"] and VISIT not in mis.protocol_signatures
+    mis.grants["dana"]["doctor"]["arai-center"] = ("chart",)
+    denied(api.post(path, headers=SIGN, json=IMAGES))
+
+
+@pytest.mark.parametrize("field", ["signature_png", "stamp_png"])
+@pytest.mark.parametrize("case", ["invalid", "not_png", "truncated", "corrupt", "oversize"])
+def test_invalid_png_never_reaches_mis(api, mis, field, case):
+    api.put(PROTOCOL, headers=SAVE, json=BODY)
+    raw = b64decode(PNG)
+    if case == "oversize":
+        invalid = png_of_size(1024 * 1024 + 1)
+    else:
+        invalid = {
+            "invalid": "bad base64!",
+            "not_png": b64encode(b"GIF89a!!" + raw[8:]).decode(),
+            "truncated": b64encode(raw[:8]).decode(),
+            "corrupt": b64encode(raw[:-13] + b"\x00" + raw[-12:]).decode(),
+        }[case]
+    result = api.post(PROTOCOL + "/sign", headers=SIGN, json={**IMAGES, field: invalid})
+    assert result.status_code == 422
+    assert "sign_protocol" not in mis.calls
+    assert VISIT not in mis.protocol_signatures
+
+
+def test_download_only_visible_chart_documents(api, mis):
+    path = "doctor/patients/aliya/documents"
+    chart = api.get("doctor/patients/aliya/chart").json()
+    for doc in chart["documents"]:
+        response = api.get(f"{path}/{doc['id']}/download")
+        assert response.status_code == 200 and doc["name"] in response.text
+        assert response.headers["cache-control"] == "no-store"
+        assert "filename*=" in response.headers["content-disposition"]
+    draft = next(d["id"] for d in chart["documents"] if d["kind"] == "protocol")
+    study = chart["analyses"][0]["document_ids"][0]
+    denied(api.get(f"doctor/patients/dana/documents/{draft}/download"))
+    assert api.get(f"{path}/protocol-visit-past-s-arai-north-1218-1400/download").status_code in (
+        403,
+        404,
+    )
+    mis.grants["dana"]["doctor"]["arai-center"] = ("chart",)
+    assert api.get(f"{path}/{draft}/download").status_code in (403, 404)
+    assert api.get(f"{path}/{study}/download").status_code == 200
+    mis.grants["dana"]["doctor"]["arai-center"] = ("protocols",)
+    denied(api.get(f"{path}/{study}/download"))

@@ -11,7 +11,16 @@ from datetime import datetime
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
-from app.integrations.mydoc.models import Booking, Branch, Clinic, Doctor, Role, Service, Slot
+from app.integrations.mydoc.models import (
+    Booking,
+    Branch,
+    Clinic,
+    Doctor,
+    Role,
+    Service,
+    SignatureImages,
+    Slot,
+)
 
 from .doctor import DOCTOR_FEATURES, DOCTOR_PHONE, demo_doctors
 from .patient import PATIENT_FEATURES, PATIENT_PHONE
@@ -119,3 +128,10 @@ class DemoStore:
     bonuses: dict[tuple[str, str], list[dict]] = field(default_factory=dict, repr=False)
     payments: dict[str, dict] = field(default_factory=dict, repr=False)
     payment_keys: dict[tuple[str, str], str] = field(default_factory=dict, repr=False)
+    visit_status_operations: dict[tuple[str, str, str, str, str], dict] = field(
+        default_factory=dict, repr=False
+    )
+    protocol_signatures: dict[str, SignatureImages] = field(default_factory=dict, repr=False)
+    signature_operations: dict[tuple[str, str, str, str, str], tuple[tuple[bytes, bytes], dict]] = (
+        field(default_factory=dict, repr=False)
+    )

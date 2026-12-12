@@ -733,17 +733,20 @@ paths:
       tags: [Врач]
       summary: Изменить статус приёма
       operationId: setVisitStatus
-      x-planned: true
+      description: |-
+        Требуется visit_status в выбранном филиале. Передавайте одно из allowed_statuses.
+        Демо-МИС поддерживает arrived (пришёл), in_progress (на приёме), completed (завершён)
+        и no_show (не явился). Недоступный переход даёт 422, обновите расписание.
+        Шлюз проверяет результат в МИС по ключу перед повтором. При 503 повторите тот же запрос
+        с тем же ключом. Ответ на повтор относится к исходной операции.
       security:
       - HTTPBearer: []
       parameters:
+      - {$ref: '#/components/parameters/DoctorVisitId'}
+      - {$ref: '#/components/parameters/IdempotencyKey'}
       - {$ref: '#/components/parameters/Role'}
       - {$ref: '#/components/parameters/ClinicId'}
       - {$ref: '#/components/parameters/BranchId'}
-      - name: visit_id
-        in: path
-        required: true
-        schema: {type: string}
       requestBody:
         required: true
         content:
@@ -778,6 +781,31 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/PatientChart'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/doctor/patients/{patient_id}/documents/{document_id}/download:
+    get:
+      tags: [Врач]
+      summary: Скачать доступный в карте пациента документ
+      operationId: downloadChartDocument
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/ChartPatientId'}
+      - {$ref: '#/components/parameters/PatientDocumentId'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      description: Нужен доступ к карте, для протокола также protocols. Content-Disposition содержит filename (латиница) и filename* (UTF-8, название документа и дата).
+      responses:
+        '200':
+          description: Файл из МИС
+          content:
+            application/octet-stream:
+              schema: {type: string, format: binary}
         '401': {$ref: '#/components/responses/Expired'}
         '403': {$ref: '#/components/responses/Denied'}
         '404': {$ref: '#/components/responses/NotFound'}
@@ -848,6 +876,38 @@ paths:
         content:
           application/json:
             schema: {$ref: '#/components/schemas/ProtocolInput'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Protocol'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/doctor/visits/{visit_id}/protocol/sign:
+    post:
+      tags: [Врач]
+      summary: Приложить подпись и печать к сохранённому протоколу
+      operationId: signProtocol
+      description: |-
+        Подпишите сохранённый протокол до публикации с отдельным Idempotency-Key.
+        Обе картинки хранятся в МИС. Новая редакция требует новой подписи.
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/DoctorVisitId'}
+      - {$ref: '#/components/parameters/IdempotencyKey'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SignatureInput'}
       responses:
         '200':
           description: Успешный ответ
@@ -1271,6 +1331,7 @@ components:
           - {type: 'null'}
         status: {type: string}
         allowed_statuses:
+          description: Разрешённые МИС переходы. Пустой список для свободных окон и при отсутствии права visit_status.
           type: array
           items: {type: string}
         prefill:
@@ -1327,6 +1388,13 @@ components:
           type: object
           additionalProperties: {type: string}
           description: Значения по ID полей шаблона. Обязательные поля проверяет МИС.
+    SignatureInput:
+      type: object
+      description: Каждое изображение — PNG до 1 МиБ включительно, Base64 без префикса data URL.
+      required: [signature_png, stamp_png]
+      properties:
+        signature_png: {type: string, maxLength: 1398104}
+        stamp_png: {type: string, maxLength: 1398104}
     Protocol:
       type: object
       required: [id, visit_id, content, status, updated_at, prefill]
@@ -1339,6 +1407,10 @@ components:
           enum: [saved, published]
         updated_at: {type: string, format: date-time}
         prefill: {$ref: '#/components/schemas/ProtocolPrefill'}
+        signed:
+          type: boolean
+          default: false
+          description: В МИС к этой редакции приложены подпись и печать врача.
     ChatRequest:
       type: object
       required: [language, messages]

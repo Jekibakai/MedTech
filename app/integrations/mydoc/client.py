@@ -23,6 +23,7 @@ from app.integrations.mydoc.models import (
     RequestContext,
     Role,
     Service,
+    SignatureImages,
     Slot,
 )
 
@@ -47,6 +48,10 @@ class AccessDeniedError(MyDocError):
 
 class MyDocValidationError(MyDocError):
     code = "validation_error"
+
+
+class InvalidVisitTransitionError(MyDocValidationError):
+    pass
 
 
 class ProtocolValidationError(MyDocValidationError):
@@ -170,7 +175,9 @@ class MyDocClient(Protocol):
 
     async def doctor_schedule(self, ctx: RequestContext, day: date) -> list[dict]: ...
 
-    async def set_visit_status(self, ctx: RequestContext, visit_id: str, status: str) -> dict: ...
+    async def set_visit_status(
+        self, ctx: RequestContext, visit_id: str, status: str, idempotency_key: str
+    ) -> dict: ...
 
     async def patient_chart(self, ctx: RequestContext, patient_id: str) -> dict: ...
 
@@ -190,3 +197,19 @@ class MyDocClient(Protocol):
     async def publish_protocol(
         self, ctx: RequestContext, visit_id: str, idempotency_key: str
     ) -> dict: ...
+
+    async def find_visit_status_operation(
+        self, ctx: RequestContext, visit_id: str, status: str, idempotency_key: str
+    ) -> dict | None: ...
+
+    async def download_chart_document(
+        self, ctx: RequestContext, patient_id: str, document_id: str
+    ) -> tuple[dict, bytes]: ...
+
+    async def sign_protocol(
+        self, ctx: RequestContext, visit_id: str, images: SignatureImages, idempotency_key: str
+    ) -> dict: ...
+
+    async def find_signature_operation(
+        self, ctx: RequestContext, visit_id: str, images: SignatureImages, idempotency_key: str
+    ) -> dict | None: ...

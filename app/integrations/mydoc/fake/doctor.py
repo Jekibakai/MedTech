@@ -1,15 +1,19 @@
 """Дана может работать врачом только в «Арай»."""
 
 from copy import deepcopy
+from dataclasses import replace
 from datetime import date
+from hashlib import sha256
 from typing import TYPE_CHECKING
 
 from app.integrations.mydoc.client import (
     AccessDeniedError,
+    InvalidVisitTransitionError,
+    MyDocValidationError,
     NotFoundError,
     ProtocolValidationError,
 )
-from app.integrations.mydoc.models import Booking, Doctor, RequestContext, Slot
+from app.integrations.mydoc.models import Booking, Doctor, RequestContext, SignatureImages, Slot
 
 from .patient import document, in_branch, protocol_document
 
@@ -18,6 +22,15 @@ if TYPE_CHECKING:
 
 DOCTOR_PHONE = "+77000000002"
 DOCTOR_FEATURES = ("schedule", "visit_status", "chart", "protocols")
+
+
+# Правила демо-МИС. Шлюз получает доступные действия вместе с записью.
+TRANSITIONS = {
+    "created": ("arrived", "no_show"),
+    "confirmed": ("arrived", "no_show"),
+    "arrived": ("in_progress",),
+    "in_progress": ("completed",),
+}
 
 
 def demo_doctors() -> list[Doctor]:
@@ -105,6 +118,7 @@ class DoctorCabinet:
             for d in store.doctors
             if d.clinic_id == ctx.clinic_id and ctx.branch_id in d.branch_ids
         }
+        self.services = {s.id: s.name for s in store.services if s.clinic_id == ctx.clinic_id}
         if ctx.user_id not in self.doctors:
             raise AccessDeniedError
 
@@ -130,8 +144,44 @@ class DoctorCabinet:
             "branch_id": visit.slot.branch_id,
         }
 
+    def _allowed(self, visit: Booking | None) -> list[str]:
+        if not visit or "visit_status" not in self.features:
+            return []
+        return list(TRANSITIONS.get(visit.status, ()))
+
+    def _appointment(self, slot: Slot, visit: Booking | None) -> dict:
+        prefill = self._prefill(visit) if visit else None
+        return {
+            "slot": slot,
+            "service": self.services[slot.service_id],
+            "visit_id": visit.id if visit else None,
+            "patient_id": visit.patient_id if visit else None,
+            "patient_name": prefill["patient_name"] if prefill else None,
+            "status": visit.status if visit else "free",
+            "allowed_statuses": self._allowed(visit),
+            "prefill": prefill,
+        }
+
+    def find_status(self, visit_id: str, status: str, key: str) -> dict | None:
+        self._visit(visit_id)
+        previous = self.store.visit_status_operations.get(self._key("status", key))
+        if previous and (previous["visit_id"] != visit_id or previous["status"] != status):
+            raise MyDocValidationError
+        return deepcopy(previous)
+
+    def set_status(self, visit_id: str, status: str, key: str) -> dict:
+        if previous := self.find_status(visit_id, status, key):
+            return previous
+        visit = self._visit(visit_id)
+        if status not in self._allowed(visit):
+            raise InvalidVisitTransitionError
+        changed = replace(visit, status=status)
+        result = self._appointment(changed.slot, changed)
+        self.store.bookings[self.store.bookings.index(visit)] = changed
+        self.store.visit_status_operations[self._key("status", key)] = result
+        return deepcopy(result)
+
     def schedule(self, day: date) -> list[dict]:
-        services = {s.id: s.name for s in self.store.services if s.clinic_id == self.ctx.clinic_id}
         busy = {
             v.slot.id: v
             for v in self.store.bookings
@@ -150,20 +200,7 @@ class DoctorCabinet:
         for slot in sorted(slots.values(), key=lambda s: s.start):
             if slot.start.astimezone(self.store.now.tzinfo).date() != day:
                 continue
-            visit = busy.get(slot.id)
-            prefill = self._prefill(visit) if visit else None
-            rows.append(
-                {
-                    "slot": slot,
-                    "service": services[slot.service_id],
-                    "visit_id": visit.id if visit else None,
-                    "patient_id": visit.patient_id if visit else None,
-                    "patient_name": prefill["patient_name"] if prefill else None,
-                    "status": visit.status if visit else "free",
-                    "allowed_statuses": [],
-                    "prefill": prefill,
-                }
-            )
+            rows.append(self._appointment(slot, busy.get(slot.id)))
         return rows
 
     def _protocol(self, visit: Booking) -> dict | None:
@@ -241,6 +278,26 @@ class DoctorCabinet:
             "protocols": protocols,
         }
 
+    def download(self, patient_id: str, document_id: str) -> tuple[dict, bytes]:
+        # Только документы, доступные в карте прямо сейчас, включая правила для черновиков.
+        chart = self.chart(patient_id)
+        doc = next((d for d in chart["documents"] if d["id"] == document_id), None)
+        if not doc:
+            raise NotFoundError
+        if doc["kind"] == "study":
+            body = STUDIES[doc["visit_id"]][1]
+        else:
+            protocol = next(p for p in chart["protocols"] if p["id"] == document_id)
+            content = protocol["content"]
+            template = next(t for t in templates() if t["id"] == content["template_id"])
+            body = "\n".join(
+                f"{field['label']}: {value}"
+                for field in template["fields"]
+                if (value := content["fields"].get(field["id"]))
+            )
+        header = f"{doc['name']}\n{self.clinic.name}, {doc['date']}"
+        return doc, f"{header}\n{body}\n".encode()
+
     def read(self, visit_id: str) -> dict:
         protocol = self._protocol(self._visit(visit_id))
         if not protocol:
@@ -277,6 +334,8 @@ class DoctorCabinet:
             "status": "saved",
             "updated_at": self.store.now,
         }
+        # Новая редакция не наследует подпись предыдущей.
+        self.store.protocol_signatures.pop(visit_id, None)
         self.store.protocols[visit_id] = protocol
         self.store.protocol_operations[self._key("save", key)] = protocol
         return deepcopy(protocol)
@@ -290,4 +349,34 @@ class DoctorCabinet:
             protocol.update(status="published", updated_at=self.store.now)
             self.store.protocols[visit_id] = protocol
         self.store.protocol_operations[self._key("publish", key)] = protocol
+        return deepcopy(protocol)
+
+    @staticmethod
+    def _image_hashes(images: SignatureImages) -> tuple[bytes, bytes]:
+        # Для сверки повторов достаточно хешей, сами PNG нужны только текущей редакции.
+        return sha256(images.signature).digest(), sha256(images.stamp).digest()
+
+    def find_signature(self, visit_id: str, images: SignatureImages, key: str) -> dict | None:
+        self._visit(visit_id)
+        previous = self.store.signature_operations.get(self._key("sign", key))
+        if not previous:
+            return None
+        original, result = previous
+        if result["visit_id"] != visit_id or original != self._image_hashes(images):
+            raise ProtocolValidationError
+        return deepcopy(result)
+
+    def sign(self, visit_id: str, images: SignatureImages, key: str) -> dict:
+        if previous := self.find_signature(visit_id, images, key):
+            return previous
+        protocol = self.read(visit_id)
+        if protocol["status"] != "saved":
+            raise ProtocolValidationError
+        protocol.update(signed=True, updated_at=self.store.now)
+        self.store.protocol_signatures[visit_id] = images
+        self.store.protocols[visit_id] = protocol
+        self.store.signature_operations[self._key("sign", key)] = (
+            self._image_hashes(images),
+            protocol,
+        )
         return deepcopy(protocol)
