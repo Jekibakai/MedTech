@@ -11,8 +11,14 @@
 from dataclasses import dataclass
 from datetime import date, timedelta
 
-from app.integrations.mydoc.client import MyDocClient, SlotTakenError, UnavailableError
-from app.integrations.mydoc.models import Booking, Slot
+from app.integrations.mydoc.client import (
+    AccessDeniedError,
+    MyDocClient,
+    MyDocValidationError,
+    SlotTakenError,
+    UnavailableError,
+)
+from app.integrations.mydoc.models import Booking, RequestContext, Slot
 
 MAX_ALTERNATIVES = 5
 
@@ -29,31 +35,72 @@ class BookingService:
         self._client = client
 
     async def confirm(
-        self, *, patient_id: str, slot_id: str, idempotency_key: str, query: str, day: date
+        self,
+        *,
+        patient_id: str,
+        slot_id: str,
+        idempotency_key: str,
+        ctx: RequestContext | None = None,
+        query: str = "",
+        day: date | None = None,
     ) -> BookingOutcome:
-        """`query` и `day` — услуга и дата выбранного варианта: по ним ищутся замены."""
+        """В кабинете условия слота берём из МИС, в чате по query и day ищем замены."""
+        if ctx and (ctx.user_id != patient_id or ctx.role != "patient"):
+            raise AccessDeniedError
+
+        async def lookup() -> Booking | None:
+            booking = await self._client.find_booking(
+                patient_id=patient_id, idempotency_key=idempotency_key
+            )
+            if booking is not None:
+                if booking.patient_id != patient_id:
+                    raise AccessDeniedError
+                if ctx and (booking.slot.clinic_id, booking.slot.branch_id) != (
+                    ctx.clinic_id,
+                    ctx.branch_id,
+                ):
+                    raise AccessDeniedError
+                if booking.slot.id != slot_id:
+                    raise MyDocValidationError
+            return booking
+
+        # При повторе слот может уже отсутствовать в расписании.
+        try:
+            existing = await lookup()
+        except UnavailableError:
+            return BookingOutcome("unavailable")
+        if existing:
+            return BookingOutcome("booked", existing)
+
+        slot = await self._client.patient_slot(ctx, slot_id) if ctx else None
         try:
             booking = await self._client.create_booking(
                 patient_id=patient_id, slot_id=slot_id, idempotency_key=idempotency_key
             )
         except SlotTakenError:
-            alternatives = await self._alternatives(slot_id, query, day)
-            return BookingOutcome("slot_taken", alternatives=alternatives)
+            if slot:
+                day = slot.start.date()
+                query = (await self._client.get_service(slot.service_id)).name
+            if day is None:
+                return BookingOutcome("slot_taken")
+            slots = await self._client.free_slots(
+                query=query,
+                day_from=day,
+                day_to=day + timedelta(days=2),
+                clinic_id=ctx.clinic_id if ctx else None,
+                branch_id=ctx.branch_id if ctx else None,
+            )
+            alternatives = tuple(
+                s
+                for s in slots
+                if s.id != slot_id and (not slot or s.service_id == slot.service_id)
+            )
+            return BookingOutcome("slot_taken", alternatives=alternatives[:MAX_ALTERNATIVES])
         except UnavailableError:
             try:
-                found = await self._client.find_booking(
-                    patient_id=patient_id, idempotency_key=idempotency_key
-                )
+                booking = await lookup()
             except UnavailableError:
-                found = None
-            if found is not None:
-                return BookingOutcome("booked", found)
-            return BookingOutcome("unavailable")
+                return BookingOutcome("unavailable")
+            if booking is None:
+                return BookingOutcome("unavailable")
         return BookingOutcome("booked", booking)
-
-    async def _alternatives(self, slot_id: str, query: str, day: date) -> tuple[Slot, ...]:
-        """Обновлённое расписание: свободное время в тот же день и следующие два дня."""
-        slots = await self._client.free_slots(
-            query=query, day_from=day, day_to=day + timedelta(days=2)
-        )
-        return tuple(s for s in slots if s.id != slot_id)[:MAX_ALTERNATIVES]

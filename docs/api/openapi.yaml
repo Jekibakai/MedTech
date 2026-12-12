@@ -3,7 +3,7 @@ info:
   title: MyDoc Gateway · мобильный API
   version: v0
   description: |-
-    Вход и контекст работают на демо-МИС. Методы с x-planned предназначены для моков.
+    Вход, контекст и оба кабинета работают на демо-МИС. Методы с x-planned предназначены для моков.
     В примерах входа указаны вымышленные учётные данные. Для проверки кода замените 000000 значением из консоли.
     После входа используйте tokens.access_token как Bearer. Сроки указаны в секундах.
     При role_selection_required=true покажите выбор роли. Для единственной роли используйте её автоматически.
@@ -14,12 +14,17 @@ info:
 
     При 401 session_expired один раз обновите пару через /api/v1/auth/refresh. При отказе обновления войдите снова.
     Суммы в тенге передаются десятичными строками, время слота содержит смещение UTC, дата локальна для филиала.
+    Списки возвращаются целиком, без пагинации. В визите и расписании clinic_id и branch_id находятся в slot.
+    Область данных. Запись (услуги, врачи, даты, окна, подтверждение) и кабинет врача работают в выбранном филиале.
+    Визиты, история, документы, платежи и бонусы пациента возвращаются по всей выбранной клинике — из каждого её филиала,
+    где МИС дала пациенту эту функцию; branch_id в строке показывает филиал. При смене филиала внутри клиники эти
+    списки не меняются, при смене клиники — перезагрузите их.
     После обрыва связи проверьте статус операции в МИС перед повтором с тем же Idempotency-Key.
 tags:
 - {name: Вход, description: Демо-МИС}
 - {name: Контекст, description: Демо-МИС}
-- {name: Пациент, description: Планируется · роль patient}
-- {name: Врач, description: Планируется · роль doctor}
+- {name: Пациент, description: Демо-МИС · роль patient}
+- {name: Врач, description: Демо-МИС · роль doctor}
 - {name: Чат, description: Планируется · роль patient}
 paths:
   /api/v1/auth/patient/login:
@@ -188,7 +193,6 @@ paths:
       tags: [Пациент]
       summary: Главная и ближайший визит
       operationId: patientHome
-      x-planned: true
       security:
       - HTTPBearer: []
       parameters:
@@ -211,17 +215,13 @@ paths:
       tags: [Пациент]
       summary: Услуги выбранного филиала
       operationId: services
-      x-planned: true
       security:
       - HTTPBearer: []
       parameters:
+      - {$ref: '#/components/parameters/PatientSearch'}
       - {$ref: '#/components/parameters/Role'}
       - {$ref: '#/components/parameters/ClinicId'}
       - {$ref: '#/components/parameters/BranchId'}
-      - name: q
-        in: query
-        required: false
-        schema: {type: string}
       responses:
         '200':
           description: Успешный ответ
@@ -240,17 +240,13 @@ paths:
       tags: [Пациент]
       summary: Врачи по услуге
       operationId: doctors
-      x-planned: true
       security:
       - HTTPBearer: []
       parameters:
+      - {$ref: '#/components/parameters/PatientServiceId'}
       - {$ref: '#/components/parameters/Role'}
       - {$ref: '#/components/parameters/ClinicId'}
       - {$ref: '#/components/parameters/BranchId'}
-      - name: service_id
-        in: query
-        required: true
-        schema: {type: string}
       responses:
         '200':
           description: Успешный ответ
@@ -269,29 +265,16 @@ paths:
       tags: [Пациент]
       summary: Доступные даты врача
       operationId: availableDates
-      x-planned: true
       security:
       - HTTPBearer: []
       parameters:
+      - {$ref: '#/components/parameters/PatientServiceId'}
+      - {$ref: '#/components/parameters/PatientDoctorId'}
+      - {$ref: '#/components/parameters/PatientDateFrom'}
+      - {$ref: '#/components/parameters/PatientDateTo'}
       - {$ref: '#/components/parameters/Role'}
       - {$ref: '#/components/parameters/ClinicId'}
       - {$ref: '#/components/parameters/BranchId'}
-      - name: service_id
-        in: query
-        required: true
-        schema: {type: string}
-      - name: doctor_id
-        in: query
-        required: true
-        schema: {type: string}
-      - name: date_from
-        in: query
-        required: true
-        schema: {type: string, format: date}
-      - name: date_to
-        in: query
-        required: true
-        schema: {type: string, format: date}
       responses:
         '200':
           description: Успешный ответ
@@ -310,25 +293,15 @@ paths:
       tags: [Пациент]
       summary: Свободные окна на дату
       operationId: availableSlots
-      x-planned: true
       security:
       - HTTPBearer: []
       parameters:
+      - {$ref: '#/components/parameters/PatientServiceId'}
+      - {$ref: '#/components/parameters/PatientDoctorId'}
+      - {$ref: '#/components/parameters/PatientDate'}
       - {$ref: '#/components/parameters/Role'}
       - {$ref: '#/components/parameters/ClinicId'}
       - {$ref: '#/components/parameters/BranchId'}
-      - name: service_id
-        in: query
-        required: true
-        schema: {type: string}
-      - name: doctor_id
-        in: query
-        required: true
-        schema: {type: string}
-      - name: date
-        in: query
-        required: true
-        schema: {type: string, format: date}
       responses:
         '200':
           description: Успешный ответ
@@ -347,17 +320,13 @@ paths:
       tags: [Пациент]
       summary: Проверить время и условия записи
       operationId: previewSlot
-      x-planned: true
       security:
       - HTTPBearer: []
       parameters:
+      - {$ref: '#/components/parameters/PatientSlotId'}
       - {$ref: '#/components/parameters/Role'}
       - {$ref: '#/components/parameters/ClinicId'}
       - {$ref: '#/components/parameters/BranchId'}
-      - name: slot_id
-        in: path
-        required: true
-        schema: {type: string}
       responses:
         '200':
           description: Успешный ответ
@@ -375,16 +344,15 @@ paths:
       tags: [Пациент]
       summary: Подтвердить запись
       operationId: confirmBooking
-      x-planned: true
       description: Только по нажатию пациента. МИС повторно проверяет слот. При 409 покажите error.alternatives. Новый
         слот требует нового ключа.
       security:
       - HTTPBearer: []
       parameters:
+      - {$ref: '#/components/parameters/IdempotencyKey'}
       - {$ref: '#/components/parameters/Role'}
       - {$ref: '#/components/parameters/ClinicId'}
       - {$ref: '#/components/parameters/BranchId'}
-      - {$ref: '#/components/parameters/IdempotencyKey'}
       requestBody:
         required: true
         content:
@@ -407,15 +375,14 @@ paths:
       tags: [Пациент]
       summary: Найти запись по ключу подтверждения
       operationId: bookingStatus
-      x-planned: true
       description: При 404 запись по ключу не найдена. Повторите исходный запрос с тем же ключом.
       security:
       - HTTPBearer: []
       parameters:
+      - {$ref: '#/components/parameters/IdempotencyKey'}
       - {$ref: '#/components/parameters/Role'}
       - {$ref: '#/components/parameters/ClinicId'}
       - {$ref: '#/components/parameters/BranchId'}
-      - {$ref: '#/components/parameters/IdempotencyKey'}
       responses:
         '200':
           description: Успешный ответ
@@ -432,17 +399,13 @@ paths:
       tags: [Пациент]
       summary: Предстоящие и прошедшие визиты
       operationId: visits
-      x-planned: true
       security:
       - HTTPBearer: []
       parameters:
+      - {$ref: '#/components/parameters/PatientVisitStatus'}
       - {$ref: '#/components/parameters/Role'}
       - {$ref: '#/components/parameters/ClinicId'}
       - {$ref: '#/components/parameters/BranchId'}
-      - name: status
-        in: query
-        required: false
-        schema: {type: string}
       responses:
         '200':
           description: Успешный ответ
@@ -461,17 +424,13 @@ paths:
       tags: [Пациент]
       summary: Детали визита
       operationId: visit
-      x-planned: true
       security:
       - HTTPBearer: []
       parameters:
+      - {$ref: '#/components/parameters/PatientVisitId'}
       - {$ref: '#/components/parameters/Role'}
       - {$ref: '#/components/parameters/ClinicId'}
       - {$ref: '#/components/parameters/BranchId'}
-      - name: visit_id
-        in: path
-        required: true
-        schema: {type: string}
       responses:
         '200':
           description: Успешный ответ
@@ -550,17 +509,13 @@ paths:
       tags: [Пациент]
       summary: История и опубликованные заключения, рекомендации и назначения
       operationId: history
-      x-planned: true
       security:
       - HTTPBearer: []
       parameters:
+      - {$ref: '#/components/parameters/PatientVisitIdFilter'}
       - {$ref: '#/components/parameters/Role'}
       - {$ref: '#/components/parameters/ClinicId'}
       - {$ref: '#/components/parameters/BranchId'}
-      - name: visit_id
-        in: query
-        required: false
-        schema: {type: string}
       responses:
         '200':
           description: Успешный ответ
@@ -604,17 +559,13 @@ paths:
       tags: [Пациент]
       summary: Документы и медиа клиники
       operationId: documents
-      x-planned: true
       security:
       - HTTPBearer: []
       parameters:
+      - {$ref: '#/components/parameters/PatientVisitIdFilter'}
       - {$ref: '#/components/parameters/Role'}
       - {$ref: '#/components/parameters/ClinicId'}
       - {$ref: '#/components/parameters/BranchId'}
-      - name: visit_id
-        in: query
-        required: false
-        schema: {type: string}
       responses:
         '200':
           description: Успешный ответ
@@ -633,17 +584,14 @@ paths:
       tags: [Пациент]
       summary: Скачать документ
       operationId: downloadDocument
-      x-planned: true
       security:
       - HTTPBearer: []
       parameters:
+      - {$ref: '#/components/parameters/PatientDocumentId'}
       - {$ref: '#/components/parameters/Role'}
       - {$ref: '#/components/parameters/ClinicId'}
       - {$ref: '#/components/parameters/BranchId'}
-      - name: document_id
-        in: path
-        required: true
-        schema: {type: string}
+      description: Content-Disposition содержит filename (латиница) и filename* (UTF-8, название документа и дата).
       responses:
         '200':
           description: Файл из МИС
@@ -660,7 +608,7 @@ paths:
       tags: [Пациент]
       summary: Баланс, условия и история бонусов выбранной клиники
       operationId: bonuses
-      x-planned: true
+      description: Начисления положительные, списания отрицательные. Для списаний expires равен null.
       security:
       - HTTPBearer: []
       parameters:
@@ -683,7 +631,7 @@ paths:
       tags: [Пациент]
       summary: Платежи и чеки выбранной клиники
       operationId: payments
-      x-planned: true
+      description: Сначала новые платежи. Чеки из document_ids доступны через скачивание документов при наличии обоих прав.
       security:
       - HTTPBearer: []
       parameters:
@@ -707,14 +655,14 @@ paths:
       tags: [Пациент]
       summary: Получить ссылку на оплату визита через МИС
       operationId: createPayment
-      x-planned: true
+      description: В демо ссылка Kaspi — заглушка без списания. Сумму и статус задаёт МИС.
       security:
       - HTTPBearer: []
       parameters:
+      - {$ref: '#/components/parameters/IdempotencyKey'}
       - {$ref: '#/components/parameters/Role'}
       - {$ref: '#/components/parameters/ClinicId'}
       - {$ref: '#/components/parameters/BranchId'}
-      - {$ref: '#/components/parameters/IdempotencyKey'}
       requestBody:
         required: true
         content:
@@ -736,14 +684,14 @@ paths:
       tags: [Пациент]
       summary: Проверить статус платежа в МИС по ключу
       operationId: paymentStatus
-      x-planned: true
+      description: После обрыва повторите создание с прежним ключом только при 404. При 503 повторите проверку статуса.
       security:
       - HTTPBearer: []
       parameters:
+      - {$ref: '#/components/parameters/IdempotencyKey'}
       - {$ref: '#/components/parameters/Role'}
       - {$ref: '#/components/parameters/ClinicId'}
       - {$ref: '#/components/parameters/BranchId'}
-      - {$ref: '#/components/parameters/IdempotencyKey'}
       responses:
         '200':
           description: Успешный ответ
@@ -760,17 +708,13 @@ paths:
       tags: [Врач]
       summary: Расписание врача, включая свободные окна
       operationId: schedule
-      x-planned: true
       security:
       - HTTPBearer: []
       parameters:
+      - {$ref: '#/components/parameters/DoctorScheduleDate'}
       - {$ref: '#/components/parameters/Role'}
       - {$ref: '#/components/parameters/ClinicId'}
       - {$ref: '#/components/parameters/BranchId'}
-      - name: date
-        in: query
-        required: true
-        schema: {type: string, format: date}
       responses:
         '200':
           description: Успешный ответ
@@ -821,17 +765,13 @@ paths:
       tags: [Врач]
       summary: Открыть доступные врачу данные карты
       operationId: chart
-      x-planned: true
       security:
       - HTTPBearer: []
       parameters:
+      - {$ref: '#/components/parameters/ChartPatientId'}
       - {$ref: '#/components/parameters/Role'}
       - {$ref: '#/components/parameters/ClinicId'}
       - {$ref: '#/components/parameters/BranchId'}
-      - name: patient_id
-        in: path
-        required: true
-        schema: {type: string}
       responses:
         '200':
           description: Успешный ответ
@@ -848,7 +788,6 @@ paths:
       tags: [Врач]
       summary: Шаблоны протоколов МИС с полями
       operationId: templates
-      x-planned: true
       security:
       - HTTPBearer: []
       parameters:
@@ -873,17 +812,13 @@ paths:
       tags: [Врач]
       summary: Прочитать протокол визита
       operationId: protocol
-      x-planned: true
       security:
       - HTTPBearer: []
       parameters:
+      - {$ref: '#/components/parameters/DoctorVisitId'}
       - {$ref: '#/components/parameters/Role'}
       - {$ref: '#/components/parameters/ClinicId'}
       - {$ref: '#/components/parameters/BranchId'}
-      - name: visit_id
-        in: path
-        required: true
-        schema: {type: string}
       responses:
         '200':
           description: Успешный ответ
@@ -899,19 +834,15 @@ paths:
       tags: [Врач]
       summary: Сохранить протокол по шаблону
       operationId: saveProtocol
-      x-planned: true
       description: МИС определяет пациента и врача по визиту. До публикации пациенту протокол недоступен.
       security:
       - HTTPBearer: []
       parameters:
+      - {$ref: '#/components/parameters/DoctorVisitId'}
+      - {$ref: '#/components/parameters/IdempotencyKey'}
       - {$ref: '#/components/parameters/Role'}
       - {$ref: '#/components/parameters/ClinicId'}
       - {$ref: '#/components/parameters/BranchId'}
-      - {$ref: '#/components/parameters/IdempotencyKey'}
-      - name: visit_id
-        in: path
-        required: true
-        schema: {type: string}
       requestBody:
         required: true
         content:
@@ -933,18 +864,14 @@ paths:
       tags: [Врач]
       summary: Опубликовать протокол в истории пациента
       operationId: publishProtocol
-      x-planned: true
       security:
       - HTTPBearer: []
       parameters:
+      - {$ref: '#/components/parameters/DoctorVisitId'}
+      - {$ref: '#/components/parameters/IdempotencyKey'}
       - {$ref: '#/components/parameters/Role'}
       - {$ref: '#/components/parameters/ClinicId'}
       - {$ref: '#/components/parameters/BranchId'}
-      - {$ref: '#/components/parameters/IdempotencyKey'}
-      - name: visit_id
-        in: path
-        required: true
-        schema: {type: string}
       responses:
         '200':
           description: Успешный ответ
@@ -1159,6 +1086,10 @@ components:
               enum: [mydoc_unavailable, slot_taken, access_denied, session_expired, invalid_credentials, not_found, validation_error,
                 http_error]
             message: {type: string}
+            missing_fields:
+              type: array
+              description: При 422 validation_error в протоколе — ID незаполненных обязательных полей шаблона.
+              items: {type: string}
             alternatives:
               type: array
               items: {$ref: '#/components/schemas/Slot'}
@@ -1269,17 +1200,18 @@ components:
         terms: {type: string}
         history:
           type: array
-          items:
-            type: object
-            required: [branch_id, date, amount, expires]
-            properties:
-              branch_id: {type: string}
-              date: {type: string, format: date}
-              amount: {type: string, pattern: '^-?[0-9]+(\.[0-9]{1,2})?$'}
-              expires:
-                anyOf:
-                - {type: string, format: date}
-                - {type: 'null'}
+          items: {$ref: '#/components/schemas/BonusEntry'}
+    BonusEntry:
+      type: object
+      required: [branch_id, date, amount, expires]
+      properties:
+        branch_id: {type: string}
+        date: {type: string, format: date}
+        amount: {type: string, pattern: '^-?[0-9]+(\.[0-9]{1,2})?$'}
+        expires:
+          anyOf:
+          - {type: string, format: date}
+          - {type: 'null'}
     Payment:
       type: object
       required: [id, visit_id, clinic_id, branch_id, date, amount, prepaid, status, checkout_url, document_ids]
@@ -1296,7 +1228,7 @@ components:
           enum: [pending, paid, failed, refunded]
         checkout_url:
           anyOf:
-          - {type: string, format: uri}
+          - {type: string, format: uri, minLength: 1}
           - {type: 'null'}
         document_ids:
           type: array
@@ -1306,9 +1238,22 @@ components:
       required: [visit_id]
       properties:
         visit_id: {type: string}
-    Appointment:
+    ProtocolPrefill:
       type: object
-      required: [slot, service, visit_id, patient_id, patient_name, status, allowed_statuses]
+      description: Данные выбранной записи из МИС. Не передавайте их в ProtocolInput.
+      required: [patient_id, patient_name, doctor_id, doctor_name, clinic_id, clinic_name, branch_id]
+      properties:
+        patient_id: {type: string}
+        patient_name: {type: string}
+        doctor_id: {type: string}
+        doctor_name: {type: string}
+        clinic_id: {type: string}
+        clinic_name: {type: string}
+        branch_id: {type: string}
+    Appointment:
+      description: Для свободного окна status равен free, а visit_id, patient_id, patient_name и prefill равны null.
+      type: object
+      required: [slot, service, visit_id, patient_id, patient_name, status, allowed_statuses, prefill]
       properties:
         slot: {$ref: '#/components/schemas/Slot'}
         service: {type: string}
@@ -1328,6 +1273,10 @@ components:
         allowed_statuses:
           type: array
           items: {type: string}
+        prefill:
+          anyOf:
+          - {$ref: '#/components/schemas/ProtocolPrefill'}
+          - {type: 'null'}
     VisitStatus:
       type: object
       required: [status]
@@ -1335,7 +1284,7 @@ components:
         status: {type: string, description: Одно из allowed_statuses в расписании МИС.}
     PatientChart:
       type: object
-      required: [patient_id, name, history, analyses, documents]
+      required: [patient_id, name, history, analyses, documents, protocols]
       properties:
         patient_id: {type: string}
         name: {type: string}
@@ -1348,6 +1297,10 @@ components:
         documents:
           type: array
           items: {$ref: '#/components/schemas/Document'}
+        protocols:
+          type: array
+          description: Доступные врачу протоколы прошлых приёмов. Связь с history по visit_id.
+          items: {$ref: '#/components/schemas/Protocol'}
     ProtocolTemplate:
       type: object
       required: [id, name, fields]
@@ -1356,14 +1309,15 @@ components:
         name: {type: string}
         fields:
           type: array
-          items:
-            type: object
-            required: [id, label, required, format]
-            properties:
-              id: {type: string}
-              label: {type: string}
-              required: {type: boolean}
-              format: {type: string}
+          items: {$ref: '#/components/schemas/ProtocolField'}
+    ProtocolField:
+      type: object
+      required: [id, label, required, format]
+      properties:
+        id: {type: string}
+        label: {type: string}
+        required: {type: boolean}
+        format: {type: string}
     ProtocolInput:
       type: object
       required: [template_id, fields]
@@ -1375,7 +1329,7 @@ components:
           description: Значения по ID полей шаблона. Обязательные поля проверяет МИС.
     Protocol:
       type: object
-      required: [id, visit_id, content, status, updated_at]
+      required: [id, visit_id, content, status, updated_at, prefill]
       properties:
         id: {type: string}
         visit_id: {type: string}
@@ -1384,6 +1338,7 @@ components:
           type: string
           enum: [saved, published]
         updated_at: {type: string, format: date-time}
+        prefill: {$ref: '#/components/schemas/ProtocolPrefill'}
     ChatRequest:
       type: object
       required: [language, messages]
@@ -1444,6 +1399,61 @@ components:
   securitySchemes:
     HTTPBearer: {type: http, scheme: bearer}
   parameters:
+    PatientSearch:
+      name: q
+      in: query
+      required: false
+      schema: {type: string, default: ''}
+    PatientServiceId:
+      name: service_id
+      in: query
+      required: true
+      schema: {type: string}
+    PatientDoctorId:
+      name: doctor_id
+      in: query
+      required: true
+      schema: {type: string}
+    PatientDateFrom:
+      name: date_from
+      in: query
+      required: true
+      schema: {type: string, format: date}
+    PatientDateTo:
+      name: date_to
+      in: query
+      required: true
+      schema: {type: string, format: date}
+    PatientDate:
+      name: date
+      in: query
+      required: true
+      schema: {type: string, format: date}
+    PatientSlotId:
+      name: slot_id
+      in: path
+      required: true
+      schema: {type: string}
+    PatientVisitStatus:
+      name: status
+      in: query
+      required: false
+      schema: {anyOf: [{type: string}, {type: 'null'}]}
+    PatientVisitId:
+      name: visit_id
+      in: path
+      required: true
+      schema: {type: string}
+    PatientVisitIdFilter:
+      name: visit_id
+      in: query
+      required: false
+      schema: {anyOf: [{type: string}, {type: 'null'}]}
+    PatientDocumentId:
+      name: document_id
+      in: path
+      required: true
+      schema: {type: string}
     Role:
       example: patient
       name: X-Role
@@ -1462,12 +1472,27 @@ components:
       in: header
       required: true
       schema: {type: string, minLength: 1}
+    DoctorScheduleDate:
+      name: date
+      in: query
+      required: true
+      schema: {type: string, format: date}
+    ChartPatientId:
+      name: patient_id
+      in: path
+      required: true
+      schema: {type: string}
+    DoctorVisitId:
+      name: visit_id
+      in: path
+      required: true
+      schema: {type: string}
     IdempotencyKey:
       name: Idempotency-Key
       in: header
       required: true
-      description: Уникальный ключ одного действия. При повторе того же запроса сохраните ключ.
-      schema: {type: string, minLength: 1, maxLength: 128}
+      description: Уникальный ключ одного действия. Сохраните при повторе. При изменении запроса используйте новый ключ (иначе 422).
+      schema: {type: string, minLength: 1, maxLength: 128, pattern: '\S'}
   responses:
     Unavailable:
       description: Ответ от MyDoc не получен.

@@ -22,6 +22,7 @@ async def test_booking_is_created_once_per_key() -> None:
     again = await confirm(client)  # повторное нажатие после обрыва связи
     assert first.status == again.status == "booked"
     assert first.booking == again.booking and len(client.bookings) == 1
+    assert client.calls.count("create_booking") == 1
 
 
 async def test_taken_slot_returns_fresh_alternatives() -> None:

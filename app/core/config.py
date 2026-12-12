@@ -2,6 +2,7 @@
 
 from decimal import Decimal
 from functools import lru_cache
+from typing import Literal
 
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -28,6 +29,7 @@ class Settings(BaseSettings):
     mydoc_timeout_seconds: float = 15.0
     # Пока API нет — демо-данные «Арай» и «Самал» (`integrations/mydoc/fake.py`).
     mydoc_use_fake: bool = True
+    mydoc_fake_faults: dict[str, Literal["failure", "timeout", "lost_response"]] = {}
 
     # --- LLM: агент записи, черновик протокола, сводки (OpenAI-совместимый Responses API) ---
     llm_api_key: SecretStr | None = None
