@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 
 from app.integrations.mydoc.models import Booking, Branch, Clinic, Doctor, Role, Service, Slot
 
+from . import patient
 from .doctor import DOCTOR_FEATURES, DOCTOR_PHONE, demo_doctors
 from .patient import PATIENT_FEATURES, PATIENT_PHONE
 
@@ -33,11 +34,15 @@ def demo_clinics() -> list[Clinic]:
                 Branch("arai-center", "arai", "Центральный филиал", "ул. Абая, 10"),
                 Branch("arai-north", "arai", "Северный филиал", "пр. Сейфуллина, 45"),
             ),
+            cancel_notice_hours=2,
+            reschedule_notice_hours=4,
         ),
         Clinic(
             "samal",
             "Самал",
             (Branch("samal-main", "samal", "Филиал на Самале", "мкр. Самал-2, 5"),),
+            cancel_notice_hours=None,
+            reschedule_notice_hours=None,
         ),
     ]
 
@@ -115,6 +120,11 @@ class DemoStore:
     protocol_operations: dict[tuple[str, str, str, str, str], dict] = field(
         default_factory=dict, repr=False
     )
+    visit_operations: dict[tuple[str, str], tuple[str | None, Booking]] = field(
+        default_factory=dict, repr=False
+    )
+    studies: dict[str, patient.Study] = field(default_factory=dict, repr=False)
+    media: dict[str, patient.StudyMedia] = field(default_factory=dict, repr=False)
     patient_files: dict[str, tuple[str, str, str, str]] = field(default_factory=dict, repr=False)
     bonuses: dict[tuple[str, str], list[dict]] = field(default_factory=dict, repr=False)
     payments: dict[str, dict] = field(default_factory=dict, repr=False)

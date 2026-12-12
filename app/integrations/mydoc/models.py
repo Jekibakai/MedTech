@@ -27,6 +27,17 @@ class Clinic:
     id: str
     name: str
     branches: tuple[Branch, ...]
+    # Минимум часов до визита, None — действие отключено клиникой.
+    cancel_notice_hours: int | None = None
+    reschedule_notice_hours: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class VisitOptions:
+    upcoming: bool
+    past: bool
+    can_cancel: bool
+    can_reschedule: bool
 
 
 @dataclass(frozen=True, slots=True)

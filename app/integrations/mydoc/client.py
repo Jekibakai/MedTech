@@ -24,6 +24,7 @@ from app.integrations.mydoc.models import (
     Role,
     Service,
     Slot,
+    VisitOptions,
 )
 
 
@@ -132,6 +133,16 @@ class MyDocClient(Protocol):
     async def patient_visits(self, ctx: RequestContext) -> list[Booking]: ...
 
     async def patient_visit(self, ctx: RequestContext, visit_id: str) -> Booking: ...
+
+    async def visit_options(self, ctx: RequestContext, booking: Booking) -> VisitOptions:
+        """Период и разрешённые действия по часам и правилам МИС."""
+        ...
+
+    async def find_visit_operation(
+        self, ctx: RequestContext, visit_id: str, slot_id: str | None, idempotency_key: str
+    ) -> Booking | None:
+        """Статус по ключу и исходному запросу. slot_id=None означает отмену."""
+        ...
 
     async def cancel_visit(
         self, ctx: RequestContext, visit_id: str, idempotency_key: str
