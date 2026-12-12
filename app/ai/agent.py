@@ -45,6 +45,12 @@ MAX_TOOL_OUTPUT_CHARS = 8_000
 ALMATY = ZoneInfo("Asia/Almaty")
 SAFE_DETAILS = frozenset({"unverified_price", "unverified_time", "format", "wrong_language"})
 WEEKDAYS_RU = ("понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье")
+SCHEDULE_CHANGED = {
+    "ru": "Не удалось подтвердить время и цену. Обновите поиск или уточните в регистратуре.",
+    "kk": (
+        "Уақыт пен бағаны растау мүмкін болмады. Қайта іздеңіз немесе тіркеу бөліміне хабарласыңыз."
+    ),
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,6 +78,7 @@ class ChatRequest:
     languages: tuple[str, ...] = ("ru", "kk")
     summary: dict[str, Any] | None = None
     handoff_keywords: tuple[str, ...] = ()
+    booking_clinic_id: str | None = None
 
 
 @dataclass
@@ -139,6 +146,7 @@ class BookingAgent:
                 raise self._failure(turn, exc) from exc
             turn.usage += result.usage
             turn.model = result.model
+            await turn.runner.check_access()
             if result.tool_calls:
                 turn.items.extend(result.output_items)
                 for call in result.tool_calls:
@@ -150,6 +158,7 @@ class BookingAgent:
                             "output": _dump(output),
                         }
                     )
+                await turn.runner.check_access()
                 continue
 
             text = (result.text or "").strip()
@@ -162,6 +171,11 @@ class BookingAgent:
                 ),
             )
             if not found:
+                if not turn.runner.handoff_reason:
+                    valid = await turn.runner.refresh_offers(text)
+                    await turn.runner.check_access()
+                    if not valid:
+                        return self._reply(turn, _pick(SCHEDULE_CHANGED, turn.language))
                 return self._reply(turn, text)
             turn.violations.extend(
                 # Деталь — только коды, время и суммы, без текста пациента.
@@ -189,7 +203,14 @@ class BookingAgent:
         )
         language = detect_language(last_text, languages)
         now = self._now().astimezone(self._tz)
-        runner = ToolRunner(self._client, request.patient_id, now.date(), self._tz)
+        runner = ToolRunner(
+            self._client,
+            request.patient_id,
+            now.date(),
+            self._tz,
+            now=now,
+            booking_clinic_id=request.booking_clinic_id,
+        )
         turn = _Turn(
             runner,
             instructions(Persona(self._persona, languages)),

@@ -1,0 +1,66 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { ApiError, Client } from "../src/http";
+import { date, when } from "../src/format";
+
+type Call = { path: string; key: string | null };
+
+function fake(responses: Array<() => Response>) {
+  const calls: Call[] = [];
+  const raw = async (path: string, init: RequestInit = {}) => {
+    calls.push({ path, key: new Headers(init.headers).get("Idempotency-Key") });
+    const next = responses.shift();
+    if (!next) throw new Error("unexpected call " + path);
+    return next();
+  };
+  let n = 0;
+  return { calls, client: new Client(raw, "patient", () => "key-" + ++n) };
+}
+
+const ok = (body: unknown) => () => new Response(JSON.stringify(body), { status: 200 });
+const lost = () => { throw new ApiError(0, "network"); };
+const missing = () => { throw new ApiError(404, "not_found"); };
+
+test("lost answer is checked by status with the same key, no second write", async () => {
+  const { calls, client } = fake([lost, ok({ case_id: "c-1" })]);
+  const result = await client.post<{ case_id: string }>("/patient/cases", { text: "Вопрос" });
+  assert.equal(result.case_id, "c-1");
+  assert.deepEqual(calls, [
+    { path: "/patient/cases", key: "key-1" },
+    { path: "/patient/operations/status", key: "key-1" },
+  ]);
+});
+
+test("unknown outcome keeps the key: the retry asks status first, then resends with it", async () => {
+  const { calls, client } = fake([lost, missing, missing, ok({ task_status: "completed" })]);
+  const body = { };
+  await assert.rejects(client.post("/patient/tasks/t-1/completion", body));
+  const result = await client.post<{ task_status: string }>("/patient/tasks/t-1/completion", body);
+  assert.equal(result.task_status, "completed");
+  assert.deepEqual(calls.map(c => c.key), ["key-1", "key-1", "key-1", "key-1"]);
+  assert.deepEqual(calls.map(c => c.path), [
+    "/patient/tasks/t-1/completion",
+    "/patient/operations/status",
+    "/patient/operations/status",
+    "/patient/tasks/t-1/completion",
+  ]);
+});
+
+test("a definite error releases the key: the next action gets a new one", async () => {
+  const conflict = () => { throw new ApiError(409, "state_conflict"); };
+  const { calls, client } = fake([conflict, ok({})]);
+  await assert.rejects(client.post("/patient/cases", { text: "A" }));
+  await client.post("/patient/cases", { text: "A" });
+  assert.deepEqual(calls.map(c => c.key), ["key-1", "key-2"]);
+});
+
+test("booking confirmation recovers through bookings/status", async () => {
+  const { calls, client } = fake([lost, ok({ id: "visit-1" })]);
+  await client.post("/patient/bookings/confirm", { slot_id: "s-1" });
+  assert.equal(calls[1].path, "/patient/bookings/status");
+});
+
+test("dates are shown as dd.mm.yyyy with local time", () => {
+  assert.equal(date("2026-12-22"), "22.12.2026");
+  assert.equal(when("2026-12-22T10:00:00+05:00"), "22.12.2026 · 10:00");
+});

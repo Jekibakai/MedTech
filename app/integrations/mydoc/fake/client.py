@@ -5,16 +5,15 @@ import sys
 from collections.abc import AsyncIterator
 from dataclasses import replace
 from datetime import date, datetime, time
-from functools import wraps
 from time import monotonic
 
+from app.domain import follow_up as care
 from app.integrations.mydoc.client import (
     AccessDeniedError,
     InvalidCredentialsError,
     MyDocValidationError,
     NotFoundError,
     SlotTakenError,
-    UnavailableError,
     UploadResult,
 )
 from app.integrations.mydoc.models import (
@@ -36,34 +35,20 @@ from app.integrations.mydoc.models import (
 )
 
 from . import finance, patient, uploads
+from .care_commands import CareCabinet
+from .clinic_care import ClinicCareMixin
 from .doctor import DoctorCabinet, templates
+from .faults import mis_call
 from .patient import DEMO_VISITS
+from .planner import FakePlannerMixin
 from .store import ALMATY, DemoStore
+from .visit_support import VisitSupportMixin
+from .voice import VoiceMixin
 
 CODE_TTL = 180
 
 
-def mis_call(method):
-    """Точки обрыва до вызова и после изменения в МИС. В журнале только имя метода."""
-
-    @wraps(method)
-    async def call(self, *args, **kwargs):
-        name = method.__name__
-        self.calls.append(name)
-        fault = self.faults.get(name, self.faults.get("*"))
-        if fault == "failure":
-            raise UnavailableError from ConnectionError()
-        if fault == "timeout":
-            raise UnavailableError from TimeoutError()
-        result = await method(self, *args, **kwargs)
-        if fault == "lost_response":
-            raise UnavailableError from TimeoutError()
-        return result
-
-    return call
-
-
-class FakeMyDocClient(DemoStore):
+class FakeMyDocClient(VoiceMixin, FakePlannerMixin, VisitSupportMixin, ClinicCareMixin, DemoStore):
     @classmethod
     def with_visits(cls) -> "FakeMyDocClient":
         client = cls()
@@ -74,6 +59,8 @@ class FakeMyDocClient(DemoStore):
                 Booking(f"visit-{slot_id}", slot, patient_id, "confirmed", slot_id)
             )
         patient.seed_history(client)
+        client.care.seed()
+        client.support.seed(client.bookings)
         finance.seed(client)
         return client
 
@@ -530,3 +517,39 @@ class FakeMyDocClient(DemoStore):
         return DoctorCabinet(self, ctx, "protocols").find_signature(
             visit_id, images, idempotency_key
         )
+
+    @mis_call
+    async def care_tasks(self, ctx: RequestContext) -> list[care.Task]:
+        return CareCabinet(self, ctx).tasks()
+
+    @mis_call
+    async def care_contacts(
+        self,
+        ctx: RequestContext,
+        visit_id: str | None,
+        task_id: str | None,
+        analysis_id: str | None,
+    ) -> list[care.Contact]:
+        return CareCabinet(self, ctx).contacts(visit_id, task_id, analysis_id)
+
+    @mis_call
+    async def care_cases(self, ctx: RequestContext, case_id: str | None) -> list[care.Case]:
+        return CareCabinet(self, ctx).cases(case_id)
+
+    @mis_call
+    async def care_messages(
+        self, ctx: RequestContext, case_id: str, after: int, limit: int
+    ) -> care.Messages:
+        return CareCabinet(self, ctx).messages(case_id, after, limit)
+
+    @mis_call
+    async def care_status(
+        self, ctx: RequestContext, key: str, fingerprint: str | None = None
+    ) -> care.Receipt | None:
+        return CareCabinet(self, ctx).status(key, fingerprint)
+
+    @mis_call
+    async def apply_care(
+        self, ctx: RequestContext, key: str, target: str, command: care.Command
+    ) -> care.Receipt:
+        return CareCabinet(self, ctx).apply(key, target, command)

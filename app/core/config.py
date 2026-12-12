@@ -7,8 +7,15 @@ from typing import Literal
 from pydantic import HttpUrl, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from app.domain.follow_up import ContactPolicy
+
 # Цена за 1 млн токенов, USD (C-02 §8 Angime). Неизвестная модель — расход только в токенах.
 DEFAULT_AI_PRICING: dict[str, dict[str, Decimal]] = {
+    "gpt-6-luna": {
+        "input": Decimal("0.10"),
+        "cached_input": Decimal("0.01"),
+        "output": Decimal("0.50"),
+    },
     "gpt-5.4-mini": {
         "input": Decimal("0.75"),
         "cached_input": Decimal("0.075"),
@@ -53,16 +60,18 @@ class Settings(BaseSettings):
     # Только для локальной проверки входа врача по коду: демо-МИС печатает код в stderr.
     # По умолчанию выключено, с настоящим MyDoc не работает (код приходит в WhatsApp).
     mydoc_fake_show_codes: bool = False
+    mydoc_fake_contact_policies: dict[str, ContactPolicy] = {}
 
     # --- LLM: агент записи, черновик протокола, сводки (OpenAI-совместимый Responses API) ---
     llm_api_key: SecretStr | None = None
     llm_base_url: str | None = None  # None — api.openai.com
-    llm_model: str = "gpt-5.4-mini"
+    llm_model: str = "gpt-6-luna"
     llm_summary_model: str | None = None
     llm_reasoning_effort: str | None = "low"
     llm_timeout_seconds: float = 25.0
 
     # --- Whisper через Groq API (запись приёма, этап 6.1) ---
+    allow_external_medical_ai: bool = False
     groq_api_key: SecretStr | None = None
     groq_base_url: str = "https://api.groq.com/openai/v1"
     groq_whisper_model: str = "whisper-large-v3"

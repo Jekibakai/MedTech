@@ -16,7 +16,7 @@ def test_swagger_uses_full_contract():
         assert response.status_code == 200 and response.content == CONTRACT.read_bytes()
     spec = yaml.safe_load(response.content)
     assert spec["info"]["version"] == "v0"
-    assert spec["paths"]["/api/v1/chat"]["post"]["x-planned"]
+    assert not spec["paths"]["/api/v1/chat"]["post"].get("x-planned")
     assert "409" in spec["paths"]["/api/v1/patient/bookings/confirm"]["post"]["responses"]
     assert "get" in spec["paths"]["/api/v1/doctor/schedule"]
 

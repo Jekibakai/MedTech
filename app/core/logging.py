@@ -20,7 +20,9 @@ def configure_logging(level: str = "INFO") -> None:
     # httpx на уровне INFO пишет полный адрес запроса: в адресе может быть ИИН или телефон
     # (поиск карты в MyDoc), поэтому в лог он попасть не должен.
     logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("httpx2").setLevel(logging.WARNING)
     logging.getLogger("httpcore").setLevel(logging.WARNING)
+    logging.getLogger("openai").setLevel(logging.WARNING)
     structlog.configure(
         processors=[
             structlog.contextvars.merge_contextvars,

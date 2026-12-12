@@ -45,13 +45,16 @@ class OpenAIProvider:
         self.model = model
         self._reasoning = reasoning_effort or None
         self._client = openai.AsyncOpenAI(
-            api_key=api_key, base_url=base_url, timeout=timeout_seconds, max_retries=0
+            api_key=api_key,
+            base_url=base_url or "https://api.openai.com/v1",
+            timeout=timeout_seconds,
+            max_retries=0,
         )
 
     def _common(self, max_output_tokens: int) -> dict[str, Any]:
         params: dict[str, Any] = {
             "model": self.model,
-            "store": False,  # переписка и медданные у провайдера не хранятся
+            "store": False,  # не сохранять объект ответа для последующего чтения
             "max_output_tokens": max_output_tokens,
         }
         if self._reasoning:

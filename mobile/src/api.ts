@@ -1,0 +1,48 @@
+import { Platform } from "react-native";
+import * as Crypto from "expo-crypto";
+import * as SecureStore from "expo-secure-store";
+import { Session, login, transportFor } from "./http";
+import type { Role, Tokens } from "./types";
+
+export { ApiError, sameScope, scopes } from "./http";
+export const newKey = () => Crypto.randomUUID();
+const configured = process.env.EXPO_PUBLIC_API_URL?.replace(/\/+$/, "");
+const root = configured || (Platform.OS === "web" ? "" :
+  Platform.OS === "android" ? "http://10.0.2.2:8000" : "http://127.0.0.1:8000");
+
+const transport = transportFor(root, newKey);
+const key = "mydoc-session-v1";
+
+async function save(tokens: Tokens | null) {
+  if (Platform.OS === "web") return;
+  if (tokens) {
+    await SecureStore.setItemAsync(key,JSON.stringify({root,tokens}), {
+      keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
+    });
+  } else {
+    await SecureStore.deleteItemAsync(key);
+  }
+}
+
+export async function restore(exit: () => void) {
+  if (Platform.OS === "web") return;
+  const data = await SecureStore.getItemAsync(key);
+  if (!data) return;
+  const previous = JSON.parse(data);
+  if (previous.root !== root || !previous.tokens?.access_token) return;
+  const connection = new Session(transport,previous.tokens,save,exit);
+  return {connection,access:await connection.access()};
+}
+
+export async function signIn(role: Role, phone: string,password: string,exit: () => void) {
+  const loginResult=await login(transport,role,phone.replace(/[()\s-]/g,""),password);
+  await save(loginResult.tokens);
+  return {connection:new Session(transport,loginResult.tokens,save,exit),access:loginResult.access};
+}
+
+export async function environment() {
+  const info = await fetch(root + "/health").then(r=>r.json());
+  const demo = info?.mydoc === "fake";
+  const local = new Date(Date.now()+5*3600*1000).toISOString().slice(0,10);
+  return {demo,today:demo ? process.env.EXPO_PUBLIC_DEMO_DATE || "2026-12-12" : local};
+}

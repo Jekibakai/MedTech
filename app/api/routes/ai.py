@@ -1,9 +1,148 @@
-"""Маршруты ИИ (поток C): POST /chat (7.2), позже — запись приёма и черновик протокола (6.1).
+"""Организационный чат Angime. Медицинские диалоги сюда не подмешиваются."""
 
-Роутер уже подключён в app/main.py с префиксом /api/v1; маршруты добавляет поток C.
-Контракт — docs/api/openapi.yaml (`/api/v1/chat`); при реализации снять с операции `x-planned`.
-"""
+from datetime import date
+from decimal import Decimal
+from functools import lru_cache
+from typing import Annotated, Literal, Self
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-router = APIRouter(tags=["ИИ"])
+from app.ai.agent import AgentLimits, BookingAgent
+from app.ai.agent import ChatRequest as AgentRequest
+from app.ai.context import MAX_MESSAGE_CHARS, MAX_MESSAGES, provider_text
+from app.ai.factory import build_provider
+from app.ai.generator import ContextMessage, GenerationError
+from app.ai.planner import planner_intent
+from app.ai.prompts import HANDOFF_REPLY
+from app.ai.providers.base import LLMProvider
+from app.api.dependencies import MyDoc, require_role
+from app.core.config import DEFAULT_AI_PRICING, get_settings
+from app.domain.handoff import forced_handoff
+from app.domain.planner import PlanSearch
+from app.integrations.mydoc.client import MyDocError
+from app.integrations.mydoc.fake import FakeMyDocClient
+from app.integrations.mydoc.models import RequestContext
+
+router = APIRouter(tags=["Чат"])
+ChatContext = Annotated[RequestContext, Depends(require_role("patient", "chat"))]
+
+
+class ChatMessage(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    sender_type: Literal["patient", "ai", "admin"]
+    text: str = Field(min_length=1, max_length=MAX_MESSAGE_CHARS)
+
+
+class ChatRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    language: Literal["ru", "kk"]
+    messages: list[ChatMessage] = Field(min_length=1, max_length=MAX_MESSAGES)
+
+    @model_validator(mode="after")
+    def last_is_patient(self) -> Self:
+        if self.messages[-1].sender_type != "patient":
+            raise ValueError("Последнее сообщение должно быть от пациента")
+        return self
+
+
+class Offer(BaseModel):
+    slot_id: str
+    clinic_id: str
+    branch_id: str
+    clinic: str
+    branch: str | None
+    address: str | None
+    doctor: str
+    specialty: str
+    service: str
+    date: date
+    time: str
+    duration_minutes: int
+    price: str
+
+
+class ChatReply(BaseModel):
+    reply: str
+    offers: list[Offer]
+    handoff_reason: str | None
+    planner: PlanSearch | None = None
+
+
+def offer_summary(offers: list[Offer], language: str) -> str:
+    """Берём весь вариант из одной записи МИС, включая цену, адрес и врача."""
+    lines = []
+    for offer in offers:
+        price = f"{Decimal(offer.price):,f}".replace(",", " ")
+        lines.append(
+            f"{offer.date:%d.%m} {offer.time} · {offer.clinic}, {offer.branch} · "
+            f"{offer.doctor} · {offer.service} · {price} ₸"
+        )
+    lines.append(
+        "Уақытты таңдап, жазылуды растаңыз."
+        if language == "kk"
+        else "Выберите время и подтвердите запись."
+    )
+    return "\n".join(lines)
+
+
+class AIUnavailable(MyDocError):
+    code = "ai_unavailable"
+
+
+@lru_cache
+def chat_provider() -> LLMProvider | None:
+    return build_provider(get_settings())
+
+
+@router.post("/chat", operation_id="chat", summary="Ответ Angime и варианты записи")
+async def chat(
+    body: ChatRequest,
+    ctx: ChatContext,
+    client: MyDoc,
+    provider: Annotated[LLMProvider | None, Depends(chat_provider)],
+) -> ChatReply:
+    handoff = forced_handoff(body.messages[-1].text)
+    if handoff:
+        return ChatReply(
+            reply=HANDOFF_REPLY[body.language], offers=[], handoff_reason=handoff.reason
+        )
+    previous = next(
+        (m.text for m in reversed(body.messages[:-1]) if m.sender_type == "patient"), None
+    )
+    suggestion = await planner_intent(
+        client, ctx, body.messages[-1].text, body.language, previous=previous
+    )
+    if suggestion:
+        return ChatReply(
+            reply=suggestion.reply, offers=[], handoff_reason=None, planner=suggestion.planner
+        )
+    if provider is None:
+        raise AIUnavailable
+    agent = BookingAgent(
+        provider,
+        client,
+        limits=AgentLimits.from_settings(get_settings()),
+        pricing=DEFAULT_AI_PRICING,
+        now=(lambda: client.now) if isinstance(client, FakeMyDocClient) else None,
+    )
+    request = AgentRequest(
+        patient_id=ctx.user_id,
+        messages=[ContextMessage(m.sender_type, provider_text(m.text)) for m in body.messages],
+        languages=(body.language,),
+        booking_clinic_id=ctx.clinic_id,
+    )
+    try:
+        result = await agent.generate(request)
+    except GenerationError:
+        raise AIUnavailable from None
+    if result.handoff_reason:
+        return ChatReply(
+            reply=HANDOFF_REPLY[body.language], offers=[], handoff_reason=result.handoff_reason
+        )
+    offers = [Offer(**o) for o in result.offers]
+    return ChatReply(
+        reply=offer_summary(offers, body.language) if offers else result.text,
+        offers=offers,
+        handoff_reason=None,
+    )

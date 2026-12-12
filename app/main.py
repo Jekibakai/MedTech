@@ -8,7 +8,22 @@ from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.responses import FileResponse, HTMLResponse
 
 from app.api.errors import install_handlers
-from app.api.routes import ai, auth, bonuses, context, doctor, patient, payments, uploads
+from app.api.routes import (
+    ai,
+    assist,
+    auth,
+    bonuses,
+    clinic_care,
+    context,
+    doctor,
+    follow_up,
+    patient,
+    payments,
+    planner,
+    uploads,
+    visit_support,
+    voice,
+)
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
 from app.integrations.mydoc.fake import FakeMyDocClient
@@ -42,6 +57,7 @@ app.state.mydoc = FakeMyDocClient.with_visits() if settings.mydoc_use_fake else 
 if settings.mydoc_use_fake:
     app.state.mydoc.faults.update(settings.mydoc_fake_faults)
     app.state.mydoc.show_codes = settings.mydoc_fake_show_codes
+    app.state.mydoc.care.policies.update(settings.mydoc_fake_contact_policies)
 app.state.sessions = Sessions()
 install_handlers(app)
 for router in (
@@ -52,6 +68,12 @@ for router in (
     payments.router,
     uploads.router,
     doctor.router,
+    follow_up.router,
+    clinic_care.router,
+    visit_support.router,
+    planner.router,
+    voice.router,
+    assist.router,
     ai.router,
 ):
     app.include_router(router, prefix="/api/v1")

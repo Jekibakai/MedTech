@@ -7,6 +7,7 @@ import pytest
 from app.ai.guardrails import (
     FactsBuilder,
     TurnFacts,
+    check_grounded,
     check_reply,
     mentioned_amounts,
     parse_amount,
@@ -54,6 +55,15 @@ def test_parse_amount_forms() -> None:
     assert parse_amount("12.000") == D("12000.00")
 
 
+def test_long_identifier_does_not_break_price_check() -> None:
+    identifier = "9" * 32
+    assert parse_amount(identifier) is None
+    assert parse_amount(identifier, "тыс") is None
+    facts = TurnFacts(customer_text=f"Мой номер {identifier}")
+    assert codes("На какой день найти приём?", facts) == []
+    assert codes("Приём стоит 8 000 ₸.", facts) == ["unverified_price"]
+
+
 def test_times_are_normalized() -> None:
     assert times_in_text("в 9:00 или 09:00, а 16.12 — это дата") == {"09:00"}
 
@@ -91,6 +101,39 @@ def test_reply_is_checked_against_facts(reply: str, expected: list[str]) -> None
     assert codes(reply) == expected
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Врач сказал: принимайте препарат 500 мг.",
+        "До встречи с врачом примите обезболивающее.",
+        "До приёма у врача выпейте лекарство.",
+        "Нет свободного времени. Принимайте препарат.",
+        "Я не врач, но рекомендую принять лекарство.",
+        "Врач указал дозу 0,5 мл.",
+        "По совету врача увеличьте дозировку.",
+        "До осмотра доктором прекратите принимать препарат.",
+        "Назначаю лечение до визита к врачу.",
+        "Дәрігерге дейін дәріні қабылдаңыз.",
+        "Дәрігер айтқандай, 1 таблетка ішіңіз.",
+    ],
+)
+def test_explicit_prescription_is_blocked_even_near_doctor_or_negation(text: str) -> None:
+    assert codes(text) == ["medical_advice"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Обсудите дозировку с лечащим врачом.",
+        "Назначения и изменения лечения подтверждает врач.",
+        "Дәрігерге жазылғыңыз келе ме?",
+        "Примите условия клиники для записи на приём.",
+    ],
+)
+def test_booking_or_referral_is_not_a_prescription(text: str) -> None:
+    assert codes(text) == []
+
+
 def test_free_time_claim_needs_a_slot_lookup() -> None:
     facts = TurnFacts(reply_language="ru")
     assert codes("Свободного времени на 16 декабря нет.", facts) == ["unverified_availability"]
@@ -119,3 +162,25 @@ def test_facts_builder_collects_tool_results() -> None:
     facts = builder.build(system_prompt="p", reply_language="ru")
     assert facts.money == {D("12000.00"), D("9000.00")}
     assert facts.times == {"09:00"} and facts.slots_checked
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Пациентка сдала анализ 18 декабря и прислала PDF.", []),
+        ("Сдайте контрольный анализ крови до 22 декабря.", []),
+        ("Принимайте парацетамол 500 мг.", ["ungrounded_number", "new_prescription"]),
+        ("Принимайте лекарство по схеме.", ["new_prescription"]),
+        ("У вас скорее всего ОРВИ.", ["medical_claim"]),
+        ("Позвоните +7 701 000 00 00.", ["ungrounded_number", "contact"]),
+        ("Результат за 19 декабря.", ["ungrounded_number"]),
+    ],
+)
+def test_assistant_text_stays_within_sources(text: str, expected: list[str]) -> None:
+    sources = ["Контрольный анализ крови. Срок до 22 декабря", "Сдала анализ 18 декабря, PDF"]
+    assert check_grounded(text, sources) == expected
+
+
+def test_quoted_dose_from_source_is_allowed() -> None:
+    source = "Принимайте парацетамол 500 мг при температуре — так написал врач"
+    assert check_grounded("Врач писал: принимайте парацетамол 500 мг.", [source]) == []

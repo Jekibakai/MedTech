@@ -41,6 +41,13 @@ SECRET_KEYS = frozenset(
         "otp_code",
         "diagnosis",
         "complaints",
+        "text",
+        "messages",
+        "comment",
+        "prescription",
+        "document_ids",
+        "review_id",
+        "case_id",
         "transcript",
         "protocol_text",
         "audio",
@@ -72,6 +79,7 @@ _CREDENTIAL = re.compile(
 
 
 def mask_text(value: str) -> str:
+    value = re.sub(r"\bsk-(?:proj-)?[A-Za-z0-9_-]{20,}", REDACTED, value)
     value = _CREDENTIAL.sub(REDACTED, value)
     value = _EMAIL.sub(lambda m: f"{m.group(1)}***@{m.group(2)}", value)
     return _PHONE.sub(_mask_phone, value)

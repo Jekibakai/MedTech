@@ -21,7 +21,7 @@ if TYPE_CHECKING:
     from .store import DemoStore
 
 DOCTOR_PHONE = "+77000000002"
-DOCTOR_FEATURES = ("schedule", "visit_status", "chart", "protocols")
+DOCTOR_FEATURES = ("schedule", "visit_status", "chart", "protocols", "care", "messages")
 
 
 # Правила демо-МИС. Шлюз получает доступные действия вместе с записью.
@@ -65,6 +65,9 @@ def templates() -> list[dict]:
             "name": "Приём специалиста — терапевт",
             "fields": [
                 _field("complaints", "Жалобы", True),
+                _field("duration", "Продолжительность", False),
+                _field("allergies", "Аллергии", False),
+                _field("follow_up", "Повторный приём", False),
                 _field("examination", "Осмотр", False),
                 conclusion,
                 prescriptions,
@@ -175,6 +178,7 @@ class DoctorCabinet:
         visit = self._visit(visit_id)
         if status not in self._allowed(visit):
             raise InvalidVisitTransitionError
+        self.store.support.events.setdefault(visit.id, {})[status] = self.store.now
         changed = replace(visit, status=status)
         result = self._appointment(changed.slot, changed)
         self.store.bookings[self.store.bookings.index(visit)] = changed
@@ -345,6 +349,8 @@ class DoctorCabinet:
             "updated_at": self.store.now,
         }
         # Новая редакция не наследует подпись предыдущей.
+        revisions = self.store.care.revisions
+        revisions[visit_id] = revisions.get(visit_id, 1) + 1 if current else 1
         self.store.protocol_signatures.pop(visit_id, None)
         self.store.protocols[visit_id] = protocol
         self.store.protocol_operations[self._key("save", key)] = protocol

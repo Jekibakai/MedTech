@@ -9,6 +9,16 @@ from app.integrations.mydoc.client import MyDocError
 from app.services.auth import SessionExpired
 
 ERRORS = {
+    "ai_unavailable": (
+        503,
+        "Помощник временно недоступен. Откройте расписание или обратитесь в регистратуру.",
+    ),
+    "unsupported_audio": (415, "Выберите аудио M4A, WebM или WAV."),
+    "external_ai_disabled": (
+        403,
+        "Автоматическая обработка не разрешена. Заполните протокол вручную.",
+    ),
+    "state_conflict": (409, "Состояние изменилось. Обновите данные."),
     "file_too_large": (413, "Размер файла превышает 10 МиБ."),
     "unsupported_file_type": (415, "Выберите файл PDF, JPG, PNG или HEIC."),
     "mydoc_unavailable": (503, "Ответ от MyDoc не получен."),

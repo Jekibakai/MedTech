@@ -15,7 +15,7 @@ info:
 
     При 401 session_expired один раз обновите пару через /api/v1/auth/refresh. При отказе обновления войдите снова.
     Суммы в тенге передаются десятичными строками, время слота содержит смещение UTC, дата локальна для филиала.
-    Списки возвращаются целиком, без пагинации. В визите и расписании clinic_id и branch_id находятся в slot.
+    История сообщений поддерживает постраничное чтение через after и limit. В визите и расписании clinic_id и branch_id находятся в slot.
     Область данных. Запись (услуги, врачи, даты, окна, подтверждение) и кабинет врача работают в выбранном филиале.
     Визиты, история, документы, платежи и бонусы пациента возвращаются по всей выбранной клинике — из каждого её филиала,
     где МИС дала пациенту эту функцию; branch_id в строке показывает филиал. При смене филиала внутри клиники эти
@@ -27,7 +27,15 @@ tags:
 - {name: Контекст, description: Демо-МИС}
 - {name: Пациент, description: Демо-МИС · роль patient}
 - {name: Врач, description: Демо-МИС · роль doctor}
-- {name: Чат, description: Планируется · роль patient}
+- {name: Чат, description: Angime · роль patient}
+- {name: План лечения, description: Опубликованные назначения и результаты}
+- {name: Контроль лечения, description: Очередь врача}
+- {name: Сообщения, description: Переписка пациента с лечащим врачом в филиале визита}
+- {name: Клиника и календарь, description: 'Редакции назначений, напоминания, условия обращений и отчёты'}
+- {name: Визит, description: 'Подготовка, анкета, вопросы и проверка понимания назначений'}
+- {name: За один приезд, description: Несколько процедур за один день и проверка похожих записей}
+- {name: Голос, description: 'Согласия на запись, голосовые сообщения и проверяемый черновик протокола'}
+- {name: Помощник по переписке, description: 'Подсказки без отправки. ИИ — только по разрешению клиники и пациента'}
 paths:
   /api/v1/auth/patient/login:
     post:
@@ -1014,15 +1022,663 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '422': {$ref: '#/components/responses/Validation'}
         '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/doctor/operations/status:
+    get:
+      tags: [Контроль лечения]
+      summary: Проверить операцию врача по ключу
+      operationId: care_status_api_v1_doctor_operations_status_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/IdempotencyKey'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Receipt'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/CareConflict'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/patient/operations/status:
+    get:
+      tags: [План лечения]
+      summary: Проверить операцию пациента по ключу
+      operationId: care_status_api_v1_patient_operations_status_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/IdempotencyKey'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Receipt'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/CareConflict'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/patient/plans:
+    get:
+      tags: [План лечения]
+      summary: Планы по завершённым визитам
+      operationId: patient_plans_api_v1_patient_plans_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/CareQueryVisitId'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Plan'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/CareConflict'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/patient/tasks:
+    get:
+      tags: [План лечения]
+      summary: Задачи пациента, фильтр по дате срока
+      operationId: patient_tasks_api_v1_patient_tasks_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/CareQueryDay'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Task'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/CareConflict'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/patient/tasks/{task_id}/completion:
+    post:
+      tags: [План лечения]
+      summary: Отметить выполнение
+      operationId: complete_task_api_v1_patient_tasks__task_id__completion_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/CarePathTaskId'}
+      - {$ref: '#/components/parameters/IdempotencyKey'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Receipt'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/CareConflict'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/patient/tasks/{task_id}/barriers:
+    post:
+      tags: [План лечения]
+      summary: Указать причину затруднения и получить варианты
+      operationId: report_barrier_api_v1_patient_tasks__task_id__barriers_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/CarePathTaskId'}
+      - {$ref: '#/components/parameters/IdempotencyKey'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ReportBarrier'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Receipt'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/CareConflict'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/patient/tasks/{task_id}/submissions:
+    post:
+      tags: [План лечения]
+      summary: Передать документ врачу на проверку
+      operationId: submit_result_api_v1_patient_tasks__task_id__submissions_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/CarePathTaskId'}
+      - {$ref: '#/components/parameters/IdempotencyKey'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SubmitResult'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Receipt'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/CareConflict'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/patient/contact-options:
+    get:
+      tags: [План лечения]
+      summary: Врачи завершённых визитов и условия общения
+      operationId: contacts_api_v1_patient_contact_options_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/CareQueryVisitId'}
+      - {$ref: '#/components/parameters/CareQueryTaskId'}
+      - {$ref: '#/components/parameters/CareQueryAnalysisId'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Contact'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/CareConflict'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/patient/cases:
+    post:
+      tags: [План лечения]
+      summary: Создать обращение с первым сообщением
+      operationId: open_case_api_v1_patient_cases_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/IdempotencyKey'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/OpenCase'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Receipt'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/CareConflict'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    get:
+      tags: [Сообщения]
+      summary: Обращения текущего участника
+      operationId: cases_api_v1_patient_cases_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/CareQueryStatus'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Case'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/CareConflict'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/doctor/visits/{visit_id}/tasks:
+    post:
+      tags: [Контроль лечения]
+      summary: Поставить опубликованное назначение на контроль
+      operationId: track_prescription_api_v1_doctor_visits__visit_id__tasks_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/CarePathVisitId'}
+      - {$ref: '#/components/parameters/IdempotencyKey'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/TrackPrescription'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Receipt'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/CareConflict'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/doctor/follow-ups:
+    get:
+      tags: [Контроль лечения]
+      summary: Мои пациенты на контроле
+      operationId: follow_ups_api_v1_doctor_follow_ups_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/CareQueryQueue'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Task'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/CareConflict'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/doctor/reviews:
+    get:
+      tags: [Контроль лечения]
+      summary: Задачи с ожидающими проверки результатами
+      operationId: reviews_api_v1_doctor_reviews_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Task'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/CareConflict'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/doctor/reviews/{review_id}/decision:
+    post:
+      tags: [Контроль лечения]
+      summary: Принять результат или запросить уточнение
+      operationId: decide_api_v1_doctor_reviews__review_id__decision_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/CarePathReviewId'}
+      - {$ref: '#/components/parameters/IdempotencyKey'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ReviewDecision'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Receipt'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/CareConflict'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/doctor/cases/{case_id}/actions:
+    post:
+      tags: [Контроль лечения]
+      summary: Действие врача по обращению
+      operationId: case_action_api_v1_doctor_cases__case_id__actions_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/CarePathCaseId'}
+      - {$ref: '#/components/parameters/IdempotencyKey'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CaseAction'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Receipt'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/CareConflict'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/patient/cases/{case_id}:
+    get:
+      tags: [Сообщения]
+      summary: Карточка обращения
+      operationId: case_details_api_v1_patient_cases__case_id__get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/CarePathCaseId'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Case'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/CareConflict'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/patient/cases/{case_id}/messages:
+    get:
+      tags: [Сообщения]
+      summary: История после номера сообщения
+      operationId: messages_api_v1_patient_cases__case_id__messages_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/CarePathCaseId'}
+      - {$ref: '#/components/parameters/CareQueryAfter'}
+      - {$ref: '#/components/parameters/CareQueryLimit'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Messages'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/CareConflict'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    post:
+      tags: [Сообщения]
+      summary: Отправить сообщение
+      operationId: send_message_api_v1_patient_cases__case_id__messages_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/CarePathCaseId'}
+      - {$ref: '#/components/parameters/IdempotencyKey'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SendMessage'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Receipt'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/CareConflict'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/patient/cases/{case_id}/read:
+    post:
+      tags: [Сообщения]
+      summary: Отметить прочтение до номера сообщения включительно
+      operationId: read_messages_api_v1_patient_cases__case_id__read_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/CarePathCaseId'}
+      - {$ref: '#/components/parameters/IdempotencyKey'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ReadMessages'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Receipt'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/CareConflict'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/doctor/cases:
+    get:
+      tags: [Сообщения]
+      summary: Обращения текущего участника
+      operationId: cases_api_v1_doctor_cases_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/CareQueryStatus'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Case'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/CareConflict'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/doctor/cases/{case_id}:
+    get:
+      tags: [Сообщения]
+      summary: Карточка обращения
+      operationId: case_details_api_v1_doctor_cases__case_id__get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/CarePathCaseId'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Case'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/CareConflict'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/doctor/cases/{case_id}/messages:
+    get:
+      tags: [Сообщения]
+      summary: История после номера сообщения
+      operationId: messages_api_v1_doctor_cases__case_id__messages_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/CarePathCaseId'}
+      - {$ref: '#/components/parameters/CareQueryAfter'}
+      - {$ref: '#/components/parameters/CareQueryLimit'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Messages'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/CareConflict'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    post:
+      tags: [Сообщения]
+      summary: Отправить сообщение
+      operationId: send_message_api_v1_doctor_cases__case_id__messages_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/CarePathCaseId'}
+      - {$ref: '#/components/parameters/IdempotencyKey'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SendMessage'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Receipt'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/CareConflict'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/doctor/cases/{case_id}/read:
+    post:
+      tags: [Сообщения]
+      summary: Отметить прочтение до номера сообщения включительно
+      operationId: read_messages_api_v1_doctor_cases__case_id__read_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/CarePathCaseId'}
+      - {$ref: '#/components/parameters/IdempotencyKey'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ReadMessages'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Receipt'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/CareConflict'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
   /api/v1/chat:
     post:
       tags: [Чат]
-      summary: Ответ помощника и варианты записи
+      summary: Ответ Angime и варианты записи
       operationId: chat
-      x-planned: true
-      description: Роль patient. Передайте историю с последним сообщением пациента. Сравнение возможно только между доступными
-        клиниками. Перед подтверждением выберите клинику и филиал варианта и вызовите POST /api/v1/patient/bookings/confirm
-        с slot_id.
       security:
       - HTTPBearer: []
       parameters:
@@ -1043,6 +1699,959 @@ paths:
         '401': {$ref: '#/components/responses/Expired'}
         '403': {$ref: '#/components/responses/Denied'}
         '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503':
+          description: Помощник или МИС недоступны
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+      description: Роль patient. Передайте историю с последним сообщением пациента. Сравнение возможно только между
+        доступными клиниками. Перед подтверждением выберите клинику и филиал варианта и вызовите POST /api/v1/patient/bookings/confirm
+        с slot_id. Отправляйте только переписку с Angime. handoff_reason сигнализирует, что пациенту нужна регистратура.
+        При отсутствии ключа или ошибке провайдера возвращается 503 ai_unavailable.
+  /api/v1/doctor/tasks/{task_id}/revisions/preview:
+    post:
+      tags: [Клиника и календарь]
+      summary: Проверить будущую редакцию без сохранения
+      operationId: preview_revision_api_v1_doctor_tasks__task_id__revisions_preview_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/CarePathTaskId'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/TrackPrescription'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RevisionPreview'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/CareConflict'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/doctor/tasks/{task_id}/revisions/publish:
+    post:
+      tags: [Клиника и календарь]
+      summary: Подтвердить редакцию и обновить календарь
+      operationId: publish_revision_api_v1_doctor_tasks__task_id__revisions_publish_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/CarePathTaskId'}
+      - {$ref: '#/components/parameters/IdempotencyKey'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PublishPrescription'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Receipt'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/CareConflict'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/doctor/tasks/{task_id}/history:
+    get:
+      tags: [Клиника и календарь]
+      summary: История контроля назначения
+      operationId: care_history_api_v1_doctor_tasks__task_id__history_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/CarePathTaskId'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Task'}
+                title: Response Care History Api V1 Doctor Tasks  Task Id  History Get
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/patient/tasks/{task_id}/history:
+    get:
+      tags: [Клиника и календарь]
+      summary: Редакции и выполненные задачи
+      operationId: care_history_api_v1_patient_tasks__task_id__history_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/CarePathTaskId'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Task'}
+                title: Response Care History Api V1 Patient Tasks  Task Id  History Get
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/patient/tasks/{task_id}/reminders:
+    post:
+      tags: [Клиника и календарь]
+      summary: Настроить время для всего назначения
+      operationId: set_reminder_api_v1_patient_tasks__task_id__reminders_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/CarePathTaskId'}
+      - {$ref: '#/components/parameters/IdempotencyKey'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ReminderPreference'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Receipt'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/CareConflict'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/patient/reminders:
+    get:
+      tags: [Клиника и календарь]
+      summary: Неотправленные напоминания филиала
+      operationId: reminders_api_v1_patient_reminders_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Reminder'}
+                title: Response Reminders Api V1 Patient Reminders Get
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/patient/reminders/{task_id}/claim:
+    post:
+      tags: [Клиника и календарь]
+      summary: Получить право показать одно уведомление
+      operationId: claim_reminder_api_v1_patient_reminders__task_id__claim_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/CarePathTaskId'}
+      - {$ref: '#/components/parameters/IdempotencyKey'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ClaimReminder'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Receipt'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/CareConflict'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/doctor/contact-policy:
+    get:
+      tags: [Клиника и календарь]
+      summary: Условия обращений в выбранном филиале
+      operationId: contact_policy_api_v1_doctor_contact_policy_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PolicyView'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    post:
+      tags: [Клиника и календарь]
+      summary: Сохранить условия обращений в филиале
+      operationId: update_policy_api_v1_doctor_contact_policy_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/IdempotencyKey'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/UpdateContactPolicy'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Receipt'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '409': {$ref: '#/components/responses/CareConflict'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/doctor/care-report:
+    get:
+      tags: [Клиника и календарь]
+      summary: Обезличенная статистика филиала за период
+      operationId: care_report_api_v1_doctor_care_report_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/ClinicQueryStart'}
+      - {$ref: '#/components/parameters/ClinicQueryEnd'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CareReport'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/patient/consultation-payments:
+    get:
+      tags: [Клиника и календарь]
+      summary: Подтверждённые демо-оплаты консультаций
+      operationId: consultation_payments_api_v1_patient_consultation_payments_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/ConsultationPayment'}
+                title: Response Consultation Payments Api V1 Patient Consultation Payments Get
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/patient/cases/{case_id}/repeat-visits:
+    post:
+      tags: [Клиника и календарь]
+      summary: Связать запись с предложением врача
+      operationId: link_repeat_visit_api_v1_patient_cases__case_id__repeat_visits_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/CarePathCaseId'}
+      - {$ref: '#/components/parameters/IdempotencyKey'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/LinkVisit'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Receipt'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/CareConflict'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/patient/visits/{visit_id}/support:
+    get:
+      tags: [Визит]
+      summary: Подготовка, состояние, вопросы и ожидаемая задержка
+      operationId: get_support_api_v1_patient_visits__visit_id__support_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/PatientVisitId'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/VisitSupport'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    post:
+      tags: [Визит]
+      summary: Обновить подготовку или ответить на вопрос
+      operationId: post_support_api_v1_patient_visits__visit_id__support_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/PatientVisitId'}
+      - {$ref: '#/components/parameters/IdempotencyKey'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+              - {$ref: '#/components/schemas/Preparation'}
+              - {$ref: '#/components/schemas/Wellness'}
+              - {$ref: '#/components/schemas/Ask'}
+              - {$ref: '#/components/schemas/Answer'}
+              - {$ref: '#/components/schemas/TeachBack'}
+              - {$ref: '#/components/schemas/Clarify'}
+              discriminator:
+                propertyName: action
+                mapping: {preparation: '#/components/schemas/Preparation', wellness: '#/components/schemas/Wellness', ask: '#/components/schemas/Ask', answer: '#/components/schemas/Answer', explain: '#/components/schemas/TeachBack', clarify: '#/components/schemas/Clarify'}
+              title: Body
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/VisitSupport'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/CareConflict'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/doctor/visits/{visit_id}/support:
+    get:
+      tags: [Визит]
+      summary: Подготовка, состояние, вопросы и ожидаемая задержка
+      operationId: get_support_api_v1_doctor_visits__visit_id__support_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/PatientVisitId'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/VisitSupport'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    post:
+      tags: [Визит]
+      summary: Обновить подготовку или ответить на вопрос
+      operationId: post_support_api_v1_doctor_visits__visit_id__support_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/PatientVisitId'}
+      - {$ref: '#/components/parameters/IdempotencyKey'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+              - {$ref: '#/components/schemas/Preparation'}
+              - {$ref: '#/components/schemas/Wellness'}
+              - {$ref: '#/components/schemas/Ask'}
+              - {$ref: '#/components/schemas/Answer'}
+              - {$ref: '#/components/schemas/TeachBack'}
+              - {$ref: '#/components/schemas/Clarify'}
+              discriminator:
+                propertyName: action
+                mapping: {preparation: '#/components/schemas/Preparation', wellness: '#/components/schemas/Wellness', ask: '#/components/schemas/Ask', answer: '#/components/schemas/Answer', explain: '#/components/schemas/TeachBack', clarify: '#/components/schemas/Clarify'}
+              title: Body
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/VisitSupport'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/CareConflict'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/patient/planner/check:
+    post:
+      tags: [За один приезд]
+      summary: Проверить похожие записи и пересечения
+      operationId: check_duplicates_api_v1_patient_planner_check_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/DuplicateCheck'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DuplicateResult'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '409': {$ref: '#/components/responses/CareConflict'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/patient/planner/search:
+    post:
+      tags: [За один приезд]
+      summary: Найти до трёх маршрутов в одном филиале
+      operationId: search_plans_api_v1_patient_planner_search_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PlanQuery'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PlanSearch'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '409': {$ref: '#/components/responses/CareConflict'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/patient/planner/confirm:
+    post:
+      tags: [За один приезд]
+      summary: Подтвердить условия и записаться на недостающие процедуры
+      operationId: confirm_plan_api_v1_patient_planner_confirm_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/IdempotencyKey'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PlanConfirmation'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PlanOutcome'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '409': {$ref: '#/components/responses/SlotTaken'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/patient/planner/status:
+    get:
+      tags: [За один приезд]
+      summary: Сверить состояние плана по ключу без новых записей
+      operationId: plan_status_api_v1_patient_planner_status_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/IdempotencyKey'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PlanOutcome'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/patient/visits/{visit_id}/voice/consent:
+    get:
+      tags: [Голос]
+      summary: Согласия на запись приёма
+      operationId: patient_consent_api_v1_patient_visits__visit_id__voice_consent_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/CarePathVisitId'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ConsentState'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/VoiceDenied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    post:
+      tags: [Голос]
+      summary: Дать или отозвать согласие
+      operationId: set_consent_api_v1_patient_visits__visit_id__voice_consent_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/CarePathVisitId'}
+      - {$ref: '#/components/parameters/IdempotencyKey'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Consent'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ConsentState'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/VoiceDenied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/CareConflict'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/doctor/visits/{visit_id}/voice/consent:
+    get:
+      tags: [Голос]
+      summary: Что пациент разрешил на визите
+      operationId: doctor_consent_api_v1_doctor_visits__visit_id__voice_consent_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/CarePathVisitId'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ConsentState'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/VoiceDenied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/doctor/visits/{visit_id}/voice:
+    post:
+      tags: [Голос]
+      summary: Сохранить запись приёма по согласию пациента
+      operationId: visit_voice_api_v1_doctor_visits__visit_id__voice_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/CarePathVisitId'}
+      - {$ref: '#/components/parameters/IdempotencyKey'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: {type: string, format: binary}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AudioReceipt'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/VoiceDenied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/CareConflict'}
+        '413': {$ref: '#/components/responses/AudioTooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedAudio'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/doctor/visits/{visit_id}/voice/audio/{audio_id}:
+    get:
+      tags: [Голос]
+      summary: Прослушать запись приёма
+      operationId: visit_audio_api_v1_doctor_visits__visit_id__voice_audio__audio_id__get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/CarePathVisitId'}
+      - {$ref: '#/components/parameters/VoicePathAudioId'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            audio/mp4:
+              schema: {type: string, format: binary}
+            audio/webm:
+              schema: {type: string, format: binary}
+            audio/wav:
+              schema: {type: string, format: binary}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/VoiceDenied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/doctor/visits/{visit_id}/voice/draft:
+    post:
+      tags: [Голос]
+      summary: Черновик протокола по расшифровке
+      operationId: create_draft_api_v1_doctor_visits__visit_id__voice_draft_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/CarePathVisitId'}
+      - {$ref: '#/components/parameters/IdempotencyKey'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/DraftRequest'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Draft'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/VoiceDenied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/CareConflict'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    get:
+      tags: [Голос]
+      summary: Текущий черновик с источниками
+      operationId: get_draft_api_v1_doctor_visits__visit_id__voice_draft_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/CarePathVisitId'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Draft'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/VoiceDenied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/doctor/visits/{visit_id}/voice/draft/review:
+    post:
+      tags: [Голос]
+      summary: Проверить поля и сохранить протокол без публикации
+      operationId: review_draft_api_v1_doctor_visits__visit_id__voice_draft_review_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/CarePathVisitId'}
+      - {$ref: '#/components/parameters/IdempotencyKey'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ReviewDraft'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Draft'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/VoiceDenied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/CareConflict'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/patient/cases/{case_id}/voice:
+    post:
+      tags: [Голос, Голос]
+      summary: Голосовое сообщение
+      operationId: case_voice_api_v1_patient_cases__case_id__voice_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/CarePathCaseId'}
+      - {$ref: '#/components/parameters/IdempotencyKey'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: {type: string, format: binary}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AudioReceipt'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/VoiceDenied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/CareConflict'}
+        '413': {$ref: '#/components/responses/AudioTooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedAudio'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/patient/cases/{case_id}/voice/audio/{audio_id}:
+    get:
+      tags: [Голос, Голос]
+      summary: Прослушать голосовое сообщение
+      operationId: case_audio_api_v1_patient_cases__case_id__voice_audio__audio_id__get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/CarePathCaseId'}
+      - {$ref: '#/components/parameters/VoicePathAudioId'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            audio/mp4:
+              schema: {type: string, format: binary}
+            audio/webm:
+              schema: {type: string, format: binary}
+            audio/wav:
+              schema: {type: string, format: binary}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/VoiceDenied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/doctor/cases/{case_id}/voice:
+    post:
+      tags: [Голос, Голос]
+      summary: Голосовое сообщение
+      operationId: case_voice_api_v1_doctor_cases__case_id__voice_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/CarePathCaseId'}
+      - {$ref: '#/components/parameters/IdempotencyKey'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: {type: string, format: binary}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AudioReceipt'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/VoiceDenied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/CareConflict'}
+        '413': {$ref: '#/components/responses/AudioTooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedAudio'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/doctor/cases/{case_id}/voice/audio/{audio_id}:
+    get:
+      tags: [Голос, Голос]
+      summary: Прослушать голосовое сообщение
+      operationId: case_audio_api_v1_doctor_cases__case_id__voice_audio__audio_id__get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/CarePathCaseId'}
+      - {$ref: '#/components/parameters/VoicePathAudioId'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            audio/mp4:
+              schema: {type: string, format: binary}
+            audio/webm:
+              schema: {type: string, format: binary}
+            audio/wav:
+              schema: {type: string, format: binary}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/VoiceDenied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/patient/cases/{case_id}/assist:
+    post:
+      tags: [Помощник по переписке]
+      summary: Сводка, черновик ответа, перевод, расшифровка или тема и адресат
+      operationId: assist_api_v1_patient_cases__case_id__assist_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/CarePathCaseId'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AssistRequest'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Assistance'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/VoiceDenied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/CareConflict'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/doctor/cases/{case_id}/assist:
+    post:
+      tags: [Помощник по переписке]
+      summary: Сводка, черновик ответа, перевод, расшифровка или тема и адресат
+      operationId: assist_api_v1_doctor_cases__case_id__assist_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/CarePathCaseId'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AssistRequest'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Assistance'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/VoiceDenied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/CareConflict'}
         '422': {$ref: '#/components/responses/Validation'}
         '503': {$ref: '#/components/responses/Unavailable'}
 components:
@@ -1482,28 +3091,207 @@ components:
           type: boolean
           default: false
           description: В МИС к этой редакции приложены подпись и печать врача.
-    ChatRequest:
+    Case:
+      properties:
+        visit_id: {type: string}
+        clinic_name: {type: string}
+        clinic_id: {type: string}
+        branch_id: {type: string}
+        patient_id: {type: string}
+        patient_name: {type: string}
+        doctor_id: {type: string}
+        doctor_name: {type: string}
+        id: {type: string}
+        topic:
+          type: string
+          enum: [recommendation, prescription, result, change]
+        task_id:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+        analysis_id:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+        prescription:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+        prescription_version:
+          anyOf:
+          - {type: integer}
+          - {type: 'null'}
+        prescription_current:
+          anyOf:
+          - {type: boolean}
+          - {type: 'null'}
+        status:
+          type: string
+          enum: [new, in_progress, waiting_patient, resolved]
+        version: {type: integer}
+        last_message_at: {type: string, format: date-time}
+        unread: {type: integer}
+        expected_reply_at:
+          anyOf:
+          - {type: string, format: date-time}
+          - {type: 'null'}
+        can_reply: {type: boolean}
+        can_send_requested_file: {type: boolean}
+        can_open_chart: {type: boolean}
       type: object
-      required: [language, messages]
+      required: [visit_id, clinic_name, clinic_id, branch_id, patient_id, patient_name, doctor_id, doctor_name, id, topic, task_id, analysis_id, prescription, prescription_version, prescription_current, status, version, last_message_at, unread, expected_reply_at, can_reply, can_send_requested_file, can_open_chart]
+    CaseAction:
+      properties:
+        action:
+          type: string
+          enum: [take, request_documents, suggest_visit, resolve]
+        version: {type: integer, minimum: 1.0}
+        text:
+          anyOf:
+          - {type: string, maxLength: 4000, minLength: 1}
+          - {type: 'null'}
+        service_id:
+          anyOf:
+          - {type: string, maxLength: 160, minLength: 1, pattern: ^\S+$}
+          - {type: 'null'}
+      additionalProperties: false
+      type: object
+      required: [action, version]
+    ChatMessage:
+      properties:
+        sender_type:
+          type: string
+          enum: [patient, ai, admin]
+        text: {type: string, maxLength: 1000, minLength: 1}
+      additionalProperties: false
+      type: object
+      required: [sender_type, text]
+    ChatReply:
+      properties:
+        reply: {type: string}
+        offers:
+          items: {$ref: '#/components/schemas/Offer'}
+          type: array
+        handoff_reason:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+        planner:
+          anyOf:
+          - {$ref: '#/components/schemas/PlanSearch'}
+          - {type: 'null'}
+      type: object
+      required: [reply, offers, handoff_reason]
+    ChatRequest:
       properties:
         language:
           type: string
           enum: [ru, kk]
         messages:
+          items: {$ref: '#/components/schemas/ChatMessage'}
           type: array
+          maxItems: 20
           minItems: 1
-          items:
-            type: object
-            required: [sender_type, text]
-            properties:
-              sender_type:
-                type: string
-                enum: [patient, ai, admin]
-              text: {type: string}
-    Offer:
+      additionalProperties: false
       type: object
-      required: [slot_id, clinic_id, branch_id, clinic, branch, address, doctor, specialty, service, date, time, duration_minutes,
-        price]
+      required: [language, messages]
+    Contact:
+      properties:
+        visit_id: {type: string}
+        clinic_name: {type: string}
+        clinic_id: {type: string}
+        branch_id: {type: string}
+        patient_id: {type: string}
+        patient_name: {type: string}
+        doctor_id: {type: string}
+        doctor_name: {type: string}
+        policy: {$ref: '#/components/schemas/ContactPolicy'}
+        policy_version: {type: integer}
+        expires_at: {type: string, format: date-time}
+        expected_reply_at: {type: string, format: date-time}
+        available: {type: boolean}
+        reason:
+          anyOf:
+          - type: string
+            enum: [expired, paused, unavailable]
+          - {type: 'null'}
+        free: {type: boolean, default: true}
+        warning: {type: string, default: Чат не предназначен для экстренной помощи.}
+      type: object
+      required: [visit_id, clinic_name, clinic_id, branch_id, patient_id, patient_name, doctor_id, doctor_name, policy, policy_version, expires_at, expected_reply_at, available, reason]
+    ContactPolicy:
+      properties:
+        days:
+          type: integer
+          enum: [7, 14]
+          default: 14
+        timezone:
+          type: string
+          enum: [Asia/Almaty, Asia/Aqtau, Asia/Aqtobe, Asia/Atyrau, Asia/Oral, Asia/Qostanay, Asia/Qyzylorda]
+          default: Asia/Almaty
+        start: {type: string, format: time, default: '09:00:00'}
+        end: {type: string, format: time, default: '18:00:00'}
+        response_hours: {type: integer, maximum: 72.0, minimum: 1.0, default: 8}
+        accepting_new: {type: boolean, default: true}
+        allow_replies: {type: boolean, default: true}
+        allow_requested_files_after_expiry: {type: boolean, default: false}
+        fee: {type: string, pattern: '^(0|[1-9]\d{0,7})$', default: '0'}
+      additionalProperties: false
+      type: object
+    Message:
+      properties:
+        sequence: {type: integer}
+        author:
+          type: string
+          enum: [patient, doctor]
+        sent_at: {type: string, format: date-time}
+        text:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+        document_ids:
+          items: {type: string}
+          type: array
+          default: []
+        audio_id:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+        existing_visit_ids:
+          items: {type: string}
+          type: array
+          default: []
+        event:
+          type: string
+          enum: [message, submission, decision, request_documents, suggest_visit, resolve, take, voice]
+          default: message
+        review_id:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+        decision:
+          anyOf:
+          - type: string
+            enum: [accepted, clarification]
+          - {type: 'null'}
+        service_id:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+      type: object
+      required: [sequence, author, sent_at]
+    Messages:
+      properties:
+        items:
+          items: {$ref: '#/components/schemas/Message'}
+          type: array
+        next_after:
+          anyOf:
+          - {type: integer}
+          - {type: 'null'}
+      type: object
+      required: [items, next_after]
+    Offer:
       properties:
         slot_id: {type: string}
         clinic_id: {type: string}
@@ -1521,24 +3309,866 @@ components:
         specialty: {type: string}
         service: {type: string}
         date: {type: string, format: date}
-        time:
-          type: string
-          examples: ['10:30']
+        time: {type: string}
         duration_minutes: {type: integer}
         price: {type: string}
-    ChatReply:
       type: object
-      required: [reply, offers, handoff_reason]
+      required: [slot_id, clinic_id, branch_id, clinic, branch, address, doctor, specialty, service, date, time, duration_minutes,
+        price]
+    OpenCase:
       properties:
-        reply: {type: string}
-        offers:
+        text:
+          anyOf:
+          - {type: string, maxLength: 4000, minLength: 1}
+          - {type: 'null'}
+        document_ids:
+          items: {type: string, maxLength: 160, minLength: 1, pattern: ^\S+$}
           type: array
-          items: {$ref: '#/components/schemas/Offer'}
-        handoff_reason:
+          maxItems: 5
+          default: []
+        visit_id: {type: string, maxLength: 160, minLength: 1, pattern: ^\S+$}
+        topic:
+          type: string
+          enum: [recommendation, prescription, result, change]
+        task_id:
+          anyOf:
+          - {type: string, maxLength: 160, minLength: 1, pattern: ^\S+$}
+          - {type: 'null'}
+        analysis_id:
+          anyOf:
+          - {type: string, maxLength: 160, minLength: 1, pattern: ^\S+$}
+          - {type: 'null'}
+        payment:
+          anyOf:
+          - {$ref: '#/components/schemas/PaymentConsent'}
+          - {type: 'null'}
+      additionalProperties: false
+      type: object
+      required: [visit_id, topic]
+    Plan:
+      properties:
+        visit_id: {type: string}
+        tasks:
+          items: {$ref: '#/components/schemas/Task'}
+          type: array
+      type: object
+      required: [visit_id, tasks]
+    ReadMessages:
+      properties:
+        through: {type: integer, minimum: 1.0}
+      additionalProperties: false
+      type: object
+      required: [through]
+    Receipt:
+      properties:
+        task_id:
           anyOf:
           - {type: string}
           - {type: 'null'}
-      description: При непустом handoff_reason диалог передаётся администратору. Вариант из offers не создаёт запись.
+        case_id:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+        review_id:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+        sequence:
+          anyOf:
+          - {type: integer}
+          - {type: 'null'}
+        task_status:
+          anyOf:
+          - type: string
+            enum: [active, awaiting_result, pending_review, clarification, completed]
+          - {type: 'null'}
+        case_status:
+          anyOf:
+          - type: string
+            enum: [new, in_progress, waiting_patient, resolved]
+          - {type: 'null'}
+        version:
+          anyOf:
+          - {type: integer}
+          - {type: 'null'}
+        next_step:
+          anyOf:
+          - type: string
+            enum: [compare_prices, find_slots, branches, submit_result, ask_doctor, request_change, contact_clinic]
+          - {type: 'null'}
+        options:
+          items: {$ref: '#/components/schemas/ServiceOption'}
+          type: array
+        task_ids:
+          items: {type: string}
+          type: array
+        event_id:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+        payment_id:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+        payment_status:
+          anyOf:
+          - {type: string, const: paid}
+          - {type: 'null'}
+        linked_visit_id:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+      type: object
+      description: Снимок исхода команды для восстановления по ключу.
+    ReportBarrier:
+      properties:
+        reason:
+          type: string
+          enum: [cost, time, distance, external_lab, unclear, change]
+      additionalProperties: false
+      type: object
+      required: [reason]
+    Review:
+      properties:
+        id: {type: string}
+        task_id: {type: string}
+        version: {type: integer}
+        case_id:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+        document_id: {type: string}
+        submitted_at: {type: string, format: date-time}
+        text:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+        decision:
+          anyOf:
+          - type: string
+            enum: [accepted, clarification]
+          - {type: 'null'}
+        reviewed_at:
+          anyOf:
+          - {type: string, format: date-time}
+          - {type: 'null'}
+        reviewer_id:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+        comment:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+      type: object
+      required: [id, task_id, version, case_id, document_id, submitted_at, text]
+    ReviewDecision:
+      properties:
+        decision:
+          type: string
+          enum: [accepted, clarification]
+        comment:
+          anyOf:
+          - {type: string, maxLength: 4000, minLength: 1}
+          - {type: 'null'}
+      additionalProperties: false
+      type: object
+      required: [decision]
+    SendMessage:
+      properties:
+        text:
+          anyOf:
+          - {type: string, maxLength: 4000, minLength: 1}
+          - {type: 'null'}
+        document_ids:
+          items: {type: string, maxLength: 160, minLength: 1, pattern: ^\S+$}
+          type: array
+          maxItems: 5
+          default: []
+      additionalProperties: false
+      type: object
+    ServiceOption:
+      properties:
+        clinic_id: {type: string}
+        branch_id: {type: string}
+        branch: {type: string}
+        address: {type: string}
+        service_id: {type: string}
+        price:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+        slot_ids:
+          items: {type: string}
+          type: array
+        starts:
+          items: {type: string, format: date-time}
+          type: array
+      type: object
+      required: [clinic_id, branch_id, branch, address, service_id, price, slot_ids, starts]
+    SubmitResult:
+      properties:
+        document_id: {type: string, maxLength: 160, minLength: 1, pattern: ^\S+$}
+        text:
+          anyOf:
+          - {type: string, maxLength: 4000, minLength: 1}
+          - {type: 'null'}
+      additionalProperties: false
+      type: object
+      required: [document_id]
+    Task:
+      properties:
+        visit_id: {type: string}
+        clinic_name: {type: string}
+        clinic_id: {type: string}
+        branch_id: {type: string}
+        patient_id: {type: string}
+        patient_name: {type: string}
+        doctor_id: {type: string}
+        doctor_name: {type: string}
+        id: {type: string}
+        protocol_id: {type: string}
+        prescription: {type: string}
+        version: {type: integer}
+        is_current: {type: boolean}
+        service_id:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+        requires_result: {type: boolean}
+        due_date: {type: string, format: date}
+        days_left: {type: integer}
+        queue:
+          type: string
+          enum: [pending_review, overdue, due_soon, completed, active, archived]
+        status:
+          type: string
+          enum: [active, awaiting_result, pending_review, clarification, completed]
+        marked_at:
+          anyOf:
+          - {type: string, format: date-time}
+          - {type: 'null'}
+        barrier:
+          anyOf:
+          - type: string
+            enum: [cost, time, distance, external_lab, unclear, change]
+          - {type: 'null'}
+        reviews:
+          items: {$ref: '#/components/schemas/Review'}
+          type: array
+        case_ids:
+          items: {type: string}
+          type: array
+        can_submit: {type: boolean}
+        can_complete: {type: boolean}
+        can_report_barrier: {type: boolean}
+        reminders_active: {type: boolean}
+        reminders_enabled: {type: boolean}
+        series_id: {type: string}
+        published_at: {type: string, format: date-time}
+        reminder_time: {type: string, format: time}
+        repeat_count: {type: integer}
+        interval_days: {type: integer}
+        occurrence: {type: integer}
+      type: object
+      required: [visit_id, clinic_name, clinic_id, branch_id, patient_id, patient_name, doctor_id, doctor_name, id, protocol_id, prescription, version, is_current, service_id, requires_result, due_date, days_left, queue, status, marked_at, barrier, reviews, case_ids, can_submit, can_complete, can_report_barrier, reminders_active, reminders_enabled, series_id, published_at, reminder_time, repeat_count, interval_days, occurrence]
+    TrackPrescription:
+      properties:
+        prescription: {type: string, maxLength: 4000, minLength: 1}
+        due_date: {type: string, format: date}
+        requires_result: {type: boolean}
+        service_id:
+          anyOf:
+          - {type: string, maxLength: 160, minLength: 1, pattern: ^\S+$}
+          - {type: 'null'}
+        repeat_count: {type: integer, maximum: 90.0, minimum: 1.0, default: 1}
+        interval_days: {type: integer, maximum: 365.0, minimum: 1.0, default: 1}
+      additionalProperties: false
+      type: object
+      required: [prescription, due_date, requires_result]
+      description: Врач явно указывает назначение из публикации, срок и условия контроля.
+    Answer:
+      properties:
+        action: {type: string, const: answer}
+        question_id: {type: string, maxLength: 160, minLength: 1, pattern: ^\S+$}
+        text: {type: string, maxLength: 4000, minLength: 1}
+      additionalProperties: false
+      type: object
+      required: [action, question_id, text]
+    Ask:
+      properties:
+        action: {type: string, const: ask}
+        text: {type: string, maxLength: 4000, minLength: 1}
+      additionalProperties: false
+      type: object
+      required: [action, text]
+    CareReport:
+      properties:
+        start: {type: string, format: date}
+        end: {type: string, format: date}
+        minimum_patients: {type: integer}
+        suppressed: {type: boolean}
+        tasks_due:
+          anyOf:
+          - {type: integer}
+          - {type: 'null'}
+        marked_by_patient:
+          anyOf:
+          - {type: integer}
+          - {type: 'null'}
+        accepted_by_doctor:
+          anyOf:
+          - {type: integer}
+          - {type: 'null'}
+        on_time_share:
+          anyOf:
+          - {type: number}
+          - {type: 'null'}
+        received:
+          anyOf:
+          - {type: integer}
+          - {type: 'null'}
+        reviewed:
+          anyOf:
+          - {type: integer}
+          - {type: 'null'}
+        mean_review_minutes:
+          anyOf:
+          - {type: number}
+          - {type: 'null'}
+        barriers:
+          anyOf:
+          - additionalProperties: {type: integer}
+            propertyNames:
+              enum: [cost, time, distance, external_lab, unclear, change]
+            type: object
+          - {type: 'null'}
+        repeat_suggested:
+          anyOf:
+          - {type: integer}
+          - {type: 'null'}
+        repeat_completed_share:
+          anyOf:
+          - {type: number}
+          - {type: 'null'}
+      type: object
+      required: [start, end, minimum_patients, suppressed]
+      description: None — недостаточная выборка или нет знаменателя. Доли от 0 до 1.
+    ClaimReminder:
+      properties:
+        event_id: {type: string, maxLength: 160, minLength: 1, pattern: ^\S+$}
+      additionalProperties: false
+      type: object
+      required: [event_id]
+    Clarify:
+      properties:
+        action: {type: string, const: clarify}
+        explanation_id: {type: string, maxLength: 160, minLength: 1, pattern: ^\S+$}
+        text: {type: string, maxLength: 4000, minLength: 1}
+      additionalProperties: false
+      type: object
+      required: [action, explanation_id, text]
+    ConsultationPayment:
+      properties:
+        id: {type: string}
+        case_id: {type: string}
+        amount: {type: string}
+        status: {type: string, const: paid, default: paid}
+        demo: {type: boolean, default: true}
+        policy_version: {type: integer}
+        paid_at: {type: string, format: date-time}
+      type: object
+      required: [id, case_id, amount, policy_version, paid_at]
+    DuplicateCheck:
+      properties:
+        slot_id: {type: string, maxLength: 160, minLength: 1, pattern: ^\S+$}
+        cross_clinic: {type: boolean, default: false}
+        task_id:
+          anyOf:
+          - {type: string, maxLength: 160, minLength: 1, pattern: ^\S+$}
+          - {type: 'null'}
+      additionalProperties: false
+      type: object
+      required: [slot_id]
+    DuplicateResult:
+      properties:
+        scope:
+          type: string
+          enum: [clinic, authorized]
+        warnings:
+          items: {$ref: '#/components/schemas/VisitWarning'}
+          type: array
+      type: object
+      required: [scope, warnings]
+    Explanation:
+      properties:
+        id: {type: string}
+        task_id: {type: string}
+        prescription: {type: string}
+        due_date: {type: string}
+        text: {type: string}
+        needs_review: {type: boolean}
+        reply:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+      type: object
+      required: [id, task_id, prescription, due_date, text, needs_review]
+    Instruction:
+      properties:
+        id: {type: string}
+        ru: {type: string}
+        kk: {type: string}
+      type: object
+      required: [id, ru, kk]
+    LinkVisit:
+      properties:
+        sequence: {type: integer, minimum: 1.0}
+        visit_id: {type: string, maxLength: 160, minLength: 1, pattern: ^\S+$}
+      additionalProperties: false
+      type: object
+      required: [sequence, visit_id]
+    PaymentConsent:
+      properties:
+        confirmed: {type: boolean}
+        amount: {type: string, pattern: '^[1-9]\d{0,7}$'}
+        policy_version: {type: integer, minimum: 1.0}
+      additionalProperties: false
+      type: object
+      required: [confirmed, amount, policy_version]
+    PlanConfirmation:
+      properties:
+        plan_id: {type: string, maxLength: 160, minLength: 1, pattern: ^\S+$}
+        reuse_visit_ids:
+          items: {type: string, maxLength: 160, minLength: 1, pattern: ^\S+$}
+          type: array
+          maxItems: 5
+          default: []
+        allow_partial: {type: boolean, default: false}
+      additionalProperties: false
+      type: object
+      required: [plan_id]
+    PlanOutcome:
+      properties:
+        plan_id: {type: string}
+        status:
+          type: string
+          enum: [completed, changed, partial, pending]
+        visit_ids:
+          items: {type: string}
+          type: array
+        created_visit_ids:
+          items: {type: string}
+          type: array
+        remaining_slot_ids:
+          items: {type: string}
+          type: array
+        alternatives:
+          items: {$ref: '#/components/schemas/VisitPlan'}
+          type: array
+      type: object
+      required: [plan_id, status, visit_ids, created_visit_ids, remaining_slot_ids]
+    PlanQuery:
+      properties:
+        service_ids:
+          items: {type: string, maxLength: 160, minLength: 1, pattern: ^\S+$}
+          type: array
+          maxItems: 5
+          minItems: 2
+        date_from: {type: string, format: date}
+        date_to: {type: string, format: date}
+        morning_only: {type: boolean, default: false}
+        earliest_start:
+          anyOf:
+          - {type: string, format: time}
+          - {type: 'null'}
+        latest_end:
+          anyOf:
+          - {type: string, format: time}
+          - {type: 'null'}
+        preferred_end:
+          anyOf:
+          - {type: string, format: time}
+          - {type: 'null'}
+        priority:
+          type: string
+          enum: [duration, price]
+          default: duration
+      additionalProperties: false
+      type: object
+      required: [service_ids, date_from, date_to]
+    PlanSearch:
+      properties:
+        plans:
+          items: {$ref: '#/components/schemas/VisitPlan'}
+          type: array
+        timezone: {type: string}
+        morning_start: {type: string, format: time}
+        morning_end: {type: string, format: time}
+        reason:
+          anyOf:
+          - {type: string, const: no_combination}
+          - {type: 'null'}
+      type: object
+      required: [plans, timezone, morning_start, morning_end]
+    PlanStep:
+      properties:
+        slot_id: {type: string}
+        service_id: {type: string}
+        service: {type: string}
+        doctor_id: {type: string}
+        doctor: {type: string}
+        room: {type: string}
+        start: {type: string, format: date-time}
+        end: {type: string, format: date-time}
+        price:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+        visit_id:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+        break_minutes: {type: integer}
+        transfer_minutes: {type: integer}
+      type: object
+      required: [slot_id, service_id, service, doctor_id, doctor, room, start, end, price, visit_id, break_minutes, transfer_minutes]
+    PolicyView:
+      properties:
+        version: {type: integer}
+        policy: {$ref: '#/components/schemas/ContactPolicy'}
+      type: object
+      required: [version, policy]
+    Preparation:
+      properties:
+        action: {type: string, const: preparation}
+        checked:
+          items: {type: string, maxLength: 160, minLength: 1, pattern: ^\S+$}
+          type: array
+          maxItems: 20
+      additionalProperties: false
+      type: object
+      required: [action, checked]
+    PublishPrescription:
+      properties:
+        prescription: {type: string, maxLength: 4000, minLength: 1}
+        due_date: {type: string, format: date}
+        requires_result: {type: boolean}
+        service_id:
+          anyOf:
+          - {type: string, maxLength: 160, minLength: 1, pattern: ^\S+$}
+          - {type: 'null'}
+        repeat_count: {type: integer, maximum: 90.0, minimum: 1.0, default: 1}
+        interval_days: {type: integer, maximum: 365.0, minimum: 1.0, default: 1}
+        expected_version: {type: integer, minimum: 1.0}
+        confirmed: {type: boolean}
+        preview_id: {type: string, pattern: '^[a-f0-9]{64}$'}
+      additionalProperties: false
+      type: object
+      required: [prescription, due_date, requires_result, expected_version, confirmed, preview_id]
+    Question:
+      properties:
+        id: {type: string}
+        text: {type: string}
+        answered: {type: boolean, default: false}
+        answer:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+      type: object
+      required: [id, text]
+    Reminder:
+      properties:
+        event_id: {type: string}
+        task_id: {type: string}
+        scheduled_at: {type: string, format: date-time}
+        ready: {type: boolean}
+        text: {type: string, default: У вас есть задача в MyDoc.}
+        text_kk: {type: string, default: MyDoc-та тапсырмаңыз бар.}
+      type: object
+      required: [event_id, task_id, scheduled_at, ready]
+    ReminderPreference:
+      properties:
+        enabled: {type: boolean}
+        at: {type: string, format: time}
+      additionalProperties: false
+      type: object
+      required: [enabled, at]
+    RevisionPreview:
+      properties:
+        preview_id: {type: string}
+        series_id: {type: string}
+        expected_version: {type: integer}
+        current_prescription: {type: string}
+        proposed_prescription: {type: string}
+        scheduled_dates:
+          items: {type: string, format: date}
+          type: array
+        replaced_task_ids:
+          items: {type: string}
+          type: array
+        completed_count: {type: integer}
+        pending_reviews: {type: integer}
+      type: object
+      required: [preview_id, series_id, expected_version, current_prescription, proposed_prescription, scheduled_dates, replaced_task_ids, completed_count, pending_reviews]
+    Survey:
+      properties:
+        submitted_at: {type: string, format: date-time}
+        wellbeing: {type: integer}
+        activity: {type: integer}
+      type: object
+      required: [submitted_at, wellbeing, activity]
+    TeachBack:
+      properties:
+        action: {type: string, const: explain}
+        task_id: {type: string, maxLength: 160, minLength: 1, pattern: ^\S+$}
+        text: {type: string, maxLength: 4000, minLength: 1}
+      additionalProperties: false
+      type: object
+      required: [action, task_id, text]
+    UpdateContactPolicy:
+      properties:
+        expected_version: {type: integer, minimum: 1.0}
+        policy: {$ref: '#/components/schemas/ContactPolicy'}
+      additionalProperties: false
+      type: object
+      required: [expected_version, policy]
+    VisitPlan:
+      properties:
+        plan_id: {type: string}
+        clinic_id: {type: string}
+        branch_id: {type: string}
+        steps:
+          items: {$ref: '#/components/schemas/PlanStep'}
+          type: array
+        duration_minutes: {type: integer}
+        total_price:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+        new_price:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+        meets_preference: {type: boolean}
+        partial_possible: {type: boolean}
+      type: object
+      required: [plan_id, clinic_id, branch_id, steps, duration_minutes, total_price, new_price, meets_preference, partial_possible]
+    VisitSupport:
+      properties:
+        visit_id: {type: string}
+        status: {type: string}
+        scheduled_at: {type: string, format: date-time}
+        delay_minutes:
+          anyOf:
+          - {type: integer}
+          - {type: 'null'}
+        delay_updated_at:
+          anyOf:
+          - {type: string, format: date-time}
+          - {type: 'null'}
+        instructions:
+          items: {$ref: '#/components/schemas/Instruction'}
+          type: array
+        checked:
+          items: {type: string}
+          type: array
+        ready:
+          anyOf:
+          - {type: boolean}
+          - {type: 'null'}
+        questions:
+          items: {$ref: '#/components/schemas/Question'}
+          type: array
+        survey:
+          anyOf:
+          - {$ref: '#/components/schemas/Survey'}
+          - {type: 'null'}
+        previous_survey:
+          anyOf:
+          - {$ref: '#/components/schemas/Survey'}
+          - {type: 'null'}
+        previous_visit_id:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+        change:
+          anyOf:
+          - additionalProperties: {type: integer}
+            type: object
+          - {type: 'null'}
+        explanations:
+          items: {$ref: '#/components/schemas/Explanation'}
+          type: array
+      type: object
+      required: [visit_id, status, scheduled_at, delay_minutes, delay_updated_at, instructions, checked, ready, questions, survey, previous_survey, previous_visit_id, change, explanations]
+    VisitWarning:
+      properties:
+        visit_id: {type: string}
+        clinic_id: {type: string}
+        branch_id: {type: string}
+        clinic: {type: string}
+        branch: {type: string}
+        start: {type: string, format: date-time}
+        service: {type: string}
+        match:
+          anyOf:
+          - type: string
+            enum: [order, code, name]
+          - {type: 'null'}
+        overlap: {type: boolean}
+      type: object
+      required: [visit_id, clinic_id, branch_id, clinic, branch, start, service, match, overlap]
+    Wellness:
+      properties:
+        action: {type: string, const: wellness}
+        wellbeing: {type: integer, maximum: 10.0, minimum: 0.0}
+        activity: {type: integer, maximum: 10.0, minimum: 0.0}
+      additionalProperties: false
+      type: object
+      required: [action, wellbeing, activity]
+    AudioReceipt:
+      properties:
+        audio_id: {type: string}
+        sequence:
+          anyOf:
+          - {type: integer}
+          - {type: 'null'}
+        media_type: {type: string}
+        size: {type: integer}
+      type: object
+      required: [audio_id, media_type, size]
+    Consent:
+      properties:
+        recording: {type: boolean, default: false}
+        store_audio: {type: boolean, default: false}
+        transcript: {type: boolean, default: false}
+        external: {type: boolean, default: false}
+      additionalProperties: false
+      type: object
+    ConsentState:
+      properties:
+        recording: {type: boolean, default: false}
+        store_audio: {type: boolean, default: false}
+        transcript: {type: boolean, default: false}
+        external: {type: boolean, default: false}
+        version: {type: integer, default: 0}
+        updated_at:
+          anyOf:
+          - {type: string, format: date-time}
+          - {type: 'null'}
+      additionalProperties: false
+      type: object
+    Draft:
+      properties:
+        id: {type: string}
+        template_id: {type: string}
+        audio_id:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+        fields:
+          items: {$ref: '#/components/schemas/DraftField'}
+          type: array
+        reviewed: {type: boolean, default: false}
+      type: object
+      required: [id, template_id, audio_id, fields]
+    DraftField:
+      properties:
+        id: {type: string}
+        label: {type: string}
+        required: {type: boolean}
+        value:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+        origin:
+          type: string
+          enum: [missing, transcript, conflict, doctor]
+          default: missing
+        sources:
+          items: {$ref: '#/components/schemas/Segment'}
+          type: array
+      type: object
+      required: [id, label, required]
+    DraftRequest:
+      properties:
+        template_id: {type: string, maxLength: 160, minLength: 1, pattern: ^\S+$, default: therapist}
+        audio_id:
+          anyOf:
+          - {type: string, maxLength: 160, minLength: 1, pattern: ^\S+$}
+          - {type: 'null'}
+        segments:
+          items: {$ref: '#/components/schemas/Segment'}
+          type: array
+          maxItems: 500
+        use_ai: {type: boolean, default: false}
+        language:
+          type: string
+          enum: [ru, kk]
+          default: ru
+      additionalProperties: false
+      type: object
+    ReviewDraft:
+      properties:
+        draft_id: {type: string, maxLength: 160, minLength: 1, pattern: ^\S+$}
+        fields:
+          patternProperties:
+            ^\S+$: {type: string, maxLength: 4000, minLength: 1}
+          propertyNames: {maxLength: 160, minLength: 1}
+          type: object
+          maxProperties: 50
+        confirmed: {type: boolean}
+      additionalProperties: false
+      type: object
+      required: [draft_id, fields, confirmed]
+    Segment:
+      properties:
+        start: {type: number, exclusiveMaximum: 86400.0, minimum: 0.0}
+        end: {type: number, maximum: 86400.0, exclusiveMinimum: 0.0}
+        text: {type: string, maxLength: 4000, minLength: 1}
+      additionalProperties: false
+      type: object
+      required: [start, end, text]
+    AssistRequest:
+      properties:
+        action:
+          type: string
+          enum: [summary, translate, transcribe, draft, classify]
+        language:
+          type: string
+          enum: [ru, kk]
+          default: ru
+        sequence:
+          anyOf:
+          - {type: integer, minimum: 1.0}
+          - {type: 'null'}
+        use_ai: {type: boolean, default: false}
+      additionalProperties: false
+      type: object
+      required: [action]
+    Assistance:
+      properties:
+        action: {type: string}
+        text: {type: string}
+        sources:
+          items: {type: integer}
+          type: array
+        machine: {type: boolean}
+        segments:
+          items: {$ref: '#/components/schemas/Segment'}
+          type: array
+        topic:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+        recipient:
+          anyOf:
+          - type: string
+            enum: [doctor, admin]
+          - {type: 'null'}
+      type: object
+      required: [action, text, sources, machine]
   securitySchemes:
     HTTPBearer: {type: http, scheme: bearer}
   parameters:
@@ -1637,7 +4267,130 @@ components:
       required: true
       description: Уникальный ключ одного действия. Сохраните при повторе. При изменении запроса используйте новый ключ (иначе 422).
       schema: {type: string, minLength: 1, maxLength: 128, pattern: '\S'}
+    CareQueryVisitId:
+      name: visit_id
+      in: query
+      required: false
+      schema:
+        anyOf:
+        - {type: string, minLength: 1, maxLength: 160, pattern: ^\S+$}
+        - {type: 'null'}
+    CareQueryDay:
+      name: day
+      in: query
+      required: false
+      schema:
+        anyOf:
+        - {type: string, format: date}
+        - {type: 'null'}
+    CarePathTaskId:
+      name: task_id
+      in: path
+      required: true
+      schema: {type: string, minLength: 1, maxLength: 160, pattern: ^\S+$}
+    CareQueryTaskId:
+      name: task_id
+      in: query
+      required: false
+      schema:
+        anyOf:
+        - {type: string, minLength: 1, maxLength: 160, pattern: ^\S+$}
+        - {type: 'null'}
+    CareQueryAnalysisId:
+      name: analysis_id
+      in: query
+      required: false
+      schema:
+        anyOf:
+        - {type: string, minLength: 1, maxLength: 160, pattern: ^\S+$}
+        - {type: 'null'}
+    CareQueryStatus:
+      name: status
+      in: query
+      required: false
+      schema:
+        anyOf:
+        - enum: [new, in_progress, waiting_patient, resolved]
+          type: string
+        - {type: 'null'}
+    CarePathVisitId:
+      name: visit_id
+      in: path
+      required: true
+      schema: {type: string, minLength: 1, maxLength: 160, pattern: ^\S+$}
+    CareQueryQueue:
+      name: queue
+      in: query
+      required: false
+      schema:
+        anyOf:
+        - enum: [pending_review, overdue, due_soon, completed, active, archived]
+          type: string
+        - {type: 'null'}
+    CarePathReviewId:
+      name: review_id
+      in: path
+      required: true
+      schema: {type: string, minLength: 1, maxLength: 160, pattern: ^\S+$}
+    CarePathCaseId:
+      name: case_id
+      in: path
+      required: true
+      schema: {type: string, minLength: 1, maxLength: 160, pattern: ^\S+$}
+    CareQueryAfter:
+      name: after
+      in: query
+      required: false
+      schema: {type: integer, minimum: 0, default: 0}
+    CareQueryLimit:
+      name: limit
+      in: query
+      required: false
+      schema: {type: integer, maximum: 100, minimum: 1, default: 50}
+    ClinicQueryStart:
+      name: start
+      in: query
+      required: true
+      schema: {type: string, format: date}
+    ClinicQueryEnd:
+      name: end
+      in: query
+      required: true
+      schema: {type: string, format: date}
+    VoicePathAudioId:
+      name: audio_id
+      in: path
+      required: true
+      schema: {type: string, minLength: 1, maxLength: 160, pattern: ^\S+$}
   responses:
+    AudioTooLarge:
+      description: Размер аудио превышает 10 МиБ.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+          example:
+            error: {code: file_too_large, message: Размер файла превышает 10 МиБ.}
+    UnsupportedAudio:
+      description: Формат аудио не поддерживается. Нужны M4A, WebM или WAV.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+          example:
+            error: {code: unsupported_audio, message: 'Выберите аудио M4A, WebM или WAV.'}
+    VoiceDenied:
+      description: Нет прав, нет согласия пациента или внешняя обработка не разрешена (external_ai_disabled).
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+          example:
+            error: {code: external_ai_disabled, message: Автоматическая обработка не разрешена. Заполните протокол вручную.}
+    CareConflict:
+      description: Состояние изменилось. Обновите данные перед новым действием.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+          example:
+            error: {code: state_conflict, message: Состояние изменилось. Обновите данные.}
     Unavailable:
       description: Ответ от MyDoc не получен.
       content:

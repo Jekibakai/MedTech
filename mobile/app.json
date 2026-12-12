@@ -1,0 +1,31 @@
+{
+  "expo": {
+    "name": "MyDoc",
+    "slug": "mydoc-mobile",
+    "scheme": "mydoc",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "ios": {
+      "bundleIdentifier": "kz.mydoc.followup",
+      "supportsTablet": true
+    },
+    "android": {
+      "package": "kz.mydoc.followup",
+      "permissions": [
+        "android.permission.RECORD_AUDIO"
+      ]
+    },
+    "plugins": [
+      "expo-secure-store",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Разрешите MyDoc использовать микрофон, чтобы записать голосовое сообщение или беседу с согласия пациента."
+        }
+      ],
+      "expo-asset"
+    ]
+  }
+}

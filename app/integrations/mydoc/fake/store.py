@@ -23,9 +23,13 @@ from app.integrations.mydoc.models import (
 )
 
 from . import patient
+from .care_store import CareStore
 from .doctor import DOCTOR_FEATURES, DOCTOR_PHONE, demo_doctors
 from .patient import PATIENT_FEATURES, PATIENT_PHONE
+from .planner import PlannerStore
+from .support_store import SupportStore
 from .uploads import StoredUpload
+from .voice_store import VoiceStore
 
 ALMATY = ZoneInfo("Asia/Almaty")
 YEAR = 2026
@@ -91,6 +95,10 @@ def demo_slots() -> list[Slot]:
 
 @dataclass
 class DemoStore:
+    planner_state: PlannerStore = field(default_factory=PlannerStore, repr=False)
+    voice: VoiceStore = field(default_factory=VoiceStore, repr=False)
+    support: SupportStore = field(default_factory=SupportStore, repr=False)
+    care: CareStore = field(default_factory=CareStore, repr=False)
     clinics: list[Clinic] = field(default_factory=demo_clinics)
     services: list[Service] = field(default_factory=demo_services)
     doctors: list[Doctor] = field(default_factory=demo_doctors)
@@ -121,7 +129,7 @@ class DemoStore:
             },
             "dana": {
                 "patient": {"arai-center": PATIENT_FEATURES, "samal-main": PATIENT_FEATURES},
-                "doctor": {"arai-center": DOCTOR_FEATURES},
+                "doctor": {"arai-center": (*DOCTOR_FEATURES, "clinic_settings", "clinic_reports")},
             },
         }
     )

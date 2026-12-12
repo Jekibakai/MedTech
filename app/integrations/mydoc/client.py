@@ -16,6 +16,9 @@ from dataclasses import dataclass
 from datetime import date, time
 from typing import Protocol
 
+from app.domain import follow_up as care
+from app.domain.visit_support import SupportCommand, VisitSupport
+from app.integrations.mydoc.clinic_care import ClinicCareClient
 from app.integrations.mydoc.models import (
     Access,
     Booking,
@@ -29,6 +32,8 @@ from app.integrations.mydoc.models import (
     Slot,
     VisitOptions,
 )
+from app.integrations.mydoc.planner import PlannerClient
+from app.integrations.mydoc.voice import VoiceClient
 
 
 class MyDocError(Exception):
@@ -63,6 +68,10 @@ class ProtocolValidationError(MyDocValidationError):
         super().__init__()
 
 
+class StateConflictError(MyDocError):
+    code = "state_conflict"
+
+
 class SlotTakenError(MyDocError):
     code = "slot_taken"
 
@@ -79,7 +88,7 @@ class UploadResult:
     sha256: str
 
 
-class MyDocClient(Protocol):
+class MyDocClient(VoiceClient, PlannerClient, ClinicCareClient, Protocol):
     async def authenticate(self, role: Role, phone: str, password: str) -> str:
         """Вернуть идентификатор пользователя МИС."""
         ...
@@ -246,3 +255,34 @@ class MyDocClient(Protocol):
     async def find_signature_operation(
         self, ctx: RequestContext, visit_id: str, images: SignatureImages, idempotency_key: str
     ) -> dict | None: ...
+
+    # Сопровождение. Все чтения и команды проверяют участника в контексте МИС.
+    async def care_tasks(self, ctx: RequestContext) -> list[care.Task]: ...
+
+    async def care_contacts(
+        self,
+        ctx: RequestContext,
+        visit_id: str | None,
+        task_id: str | None,
+        analysis_id: str | None,
+    ) -> list[care.Contact]: ...
+
+    async def care_cases(self, ctx: RequestContext, case_id: str | None) -> list[care.Case]: ...
+
+    async def care_messages(
+        self, ctx: RequestContext, case_id: str, after: int, limit: int
+    ) -> care.Messages: ...
+
+    async def care_status(
+        self, ctx: RequestContext, key: str, fingerprint: str | None = None
+    ) -> care.Receipt | None: ...
+
+    async def apply_care(
+        self, ctx: RequestContext, key: str, target: str, command: care.Command
+    ) -> care.Receipt: ...
+
+    async def visit_support(self, ctx: RequestContext, visit_id: str) -> VisitSupport: ...
+
+    async def update_support(
+        self, ctx: RequestContext, visit_id: str, cmd: SupportCommand, key: str
+    ) -> VisitSupport: ...

@@ -10,16 +10,21 @@
 """
 
 import json
-from dataclasses import dataclass, field
-from datetime import date, time
+from dataclasses import dataclass, field, replace
+from datetime import date, datetime, time
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from app.ai.guardrails import FactsBuilder
+from app.ai.guardrails import FactsBuilder, times_in_text
 from app.ai.providers.base import ToolCall, ToolSpec
 from app.core.logging import get_logger
-from app.integrations.mydoc.client import MyDocClient, MyDocError, UnavailableError
-from app.integrations.mydoc.models import Clinic, Slot
+from app.integrations.mydoc.client import (
+    AccessDeniedError,
+    MyDocClient,
+    MyDocError,
+    UnavailableError,
+)
+from app.integrations.mydoc.models import Access, Clinic, RequestContext, Slot
 
 log = get_logger(__name__)
 MAX_SLOTS = 8
@@ -145,11 +150,17 @@ class ToolRunner:
     patient_id: str
     today: date
     timezone: ZoneInfo
+    now: datetime | None = None
+    booking_clinic_id: str | None = None
     facts: FactsBuilder = field(default_factory=FactsBuilder)
     trace: list[dict[str, Any]] = field(default_factory=list)
     offers: list[dict[str, Any]] = field(default_factory=list)
     handoff_reason: str | None = None
+    _branches: dict[tuple[str, str], RequestContext] = field(default_factory=dict)
     _clinics: dict[str, Clinic] | None = None
+    _access: Access | None = None
+    _found: list[dict[str, Any]] = field(default_factory=list)
+    _prepared: bool = False
 
     async def run(self, call: ToolCall) -> dict[str, Any]:
         try:
@@ -196,11 +207,35 @@ class ToolRunner:
 
     # --- клиники ---
 
+    async def check_access(self) -> None:
+        """Останавливаем весь ход, если во время генерации отозваны права."""
+        access = await self.client.access(self.patient_id)
+        if access.user_id != self.patient_id or self._access != access:
+            raise AccessDeniedError
+
     async def clinics(self) -> dict[str, Clinic]:
         if self._clinics is None:
             found = await self.client.patient_clinics(self.patient_id)
-            self._clinics = {c.id: c for c in found}
+            access = await self.client.access(self.patient_id)
+            if access.user_id != self.patient_id:
+                raise AccessDeniedError
+            self._access = access
+            self._branches = {
+                (clinic.id, b.id): RequestContext(
+                    self.patient_id, "patient", clinic.id, b.id, b.features
+                )
+                for role in access.roles
+                if role.role == "patient"
+                for clinic in role.clinics
+                for b in clinic.branches
+                if "chat" in b.features and "booking" in b.features
+            }
+            self._clinics = {}
             for clinic in found:
+                branches = tuple(b for b in clinic.branches if (clinic.id, b.id) in self._branches)
+                if branches:
+                    self._clinics[clinic.id] = replace(clinic, branches=branches)
+            for clinic in self._clinics.values():
                 for branch in clinic.branches:
                     self.facts.business_text.append(
                         f"{clinic.name}, {branch.name}: {branch.address}"
@@ -232,9 +267,13 @@ class ToolRunner:
     async def _tool_search_services(self, query: str, clinic_id: str | None) -> dict[str, Any]:
         clinic_id = await self._known_clinic(clinic_id)
         clinics = await self.clinics()
-        services = [
-            s for s in await self.client.search_services(clinic_id, query) if s.clinic_id in clinics
-        ]
+        services = {
+            (service.clinic_id, service.id): service
+            for ctx in self._branches.values()
+            if clinic_id is None or ctx.clinic_id == clinic_id
+            for service in await self.client.patient_services(ctx, query)
+            if service.clinic_id == ctx.clinic_id
+        }.values()
         self.facts.add_money(s.price for s in services)
         return {
             "services": [
@@ -263,7 +302,7 @@ class ToolRunner:
             raise _ToolFailure("invalid_dates")
         day_from = max(day_from, self.today)
         clinic_id = await self._known_clinic(clinic_id)
-        clinics = await self.clinics()
+        await self.clinics()
         slots = [
             s
             for s in await self.client.free_slots(
@@ -274,10 +313,11 @@ class ToolRunner:
                 time_to=_time(time_to),
                 clinic_id=clinic_id,
             )
-            if s.clinic_id in clinics
+            if (s.clinic_id, s.branch_id) in self._branches and self._future(s)
         ][:MAX_SLOTS]
         self.facts.slots_checked = True  # и «свободного времени нет» — тоже сведения
-        return {"slots": [await self._slot_payload(s) for s in slots]}
+        self._found = [await self._slot_payload(s) for s in slots]
+        return {"slots": self._found}
 
     async def _slot_payload(self, slot: Slot) -> dict[str, Any]:
         clinic = (await self.clinics())[slot.clinic_id]
@@ -289,6 +329,8 @@ class ToolRunner:
         self.facts.add_time(local.strftime("%H:%M"))
         return {
             "slot_id": slot.id,
+            "clinic_id": slot.clinic_id,
+            "branch_id": slot.branch_id,
             "clinic": clinic.name,
             "branch": branch.name if branch else None,
             "address": branch.address if branch else None,
@@ -301,25 +343,59 @@ class ToolRunner:
             "price": str(slot.price) if slot.price is not None else "уточнит администратор",
         }
 
+    def _future(self, slot: Slot) -> bool:
+        if self.now:
+            return slot.start > self.now
+        return slot.start.astimezone(self.timezone).date() >= self.today
+
     async def _tool_prepare_booking(self, slot_id: str) -> dict[str, Any]:
+        self._prepared = True
+        self.offers = [o for o in self.offers if o["slot_id"] != slot_id]
         slot = await self.client.get_slot(slot_id)  # перепроверка прямо перед предложением
         if slot is None:
             self.facts.slots_checked = True
             raise _ToolFailure("slot_taken")
-        if slot.clinic_id not in await self.clinics():
+        await self.clinics()
+        if (slot.clinic_id, slot.branch_id) not in self._branches or not self._future(slot):
             raise _ToolFailure("access_denied")
         self.facts.slots_checked = True
         offer = await self._slot_payload(slot)
-        if all(o["slot_id"] != slot_id for o in self.offers):
-            self.offers.append(offer)
+        self.offers.append(offer)
         return {
             "offer": offer,
             "next": "Покажи вариант и скажи, что запись можно подтвердить кнопкой под ним.",
         }
 
+    async def refresh_offers(self, text: str) -> bool:
+        """После последнего ответа LLM исключить устаревшие карточки и цены."""
+        candidates = self.offers
+        if not self._prepared and self._found and times_in_text(text):
+            # Модель могла сравнить варианты, ещё не вызвав prepare_booking.
+            candidates = self._found
+        self.offers = []
+        for offer in candidates[:3]:
+            slot = await self.client.get_slot(offer["slot_id"])
+            if not slot or not self._future(slot):
+                continue
+            if (slot.clinic_id, slot.branch_id) not in self._branches:
+                raise AccessDeniedError
+            if slot.price is not None and await self._slot_payload(slot) == offer:
+                self.offers.append(offer)
+        return not (candidates or self._prepared) or bool(self.offers)
+
     async def _tool_get_my_bookings(self) -> dict[str, Any]:
         items = []
+        await self.clinics()
         for booking in await self.client.patient_bookings(self.patient_id):
+            ctx = self._branches.get((booking.slot.clinic_id, booking.slot.branch_id))
+            if not ctx or "visits" not in ctx.features or booking.patient_id != self.patient_id:
+                continue
+            if (
+                booking.status not in ("confirmed", "created")
+                or not self._future(booking.slot)
+                or (self.booking_clinic_id and booking.slot.clinic_id != self.booking_clinic_id)
+            ):
+                continue
             payload = await self._slot_payload(booking.slot)
             payload.pop("slot_id", None)
             items.append({**payload, "status": booking.status})
@@ -341,6 +417,7 @@ def _safe_arguments(raw: str) -> dict[str, Any]:
         return {}
     if not isinstance(arguments, dict):
         return {}
-    if arguments.get("note"):
-        arguments["note"] = "***"
+    for key in ("note", "query"):
+        if arguments.get(key):
+            arguments[key] = "***"
     return arguments

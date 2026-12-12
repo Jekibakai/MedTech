@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from app.ai.generator import ContextMessage
+from app.core.redaction import REDACTED, mask_text
 
 MAX_MESSAGES = 20
 MAX_HISTORY_CHARS = 12_000  # ≈ 4 000 токенов
@@ -28,6 +29,15 @@ MEDIA_NOTES = {
 _KAZAKH = re.compile(r"[әғқңөұүһі]", re.IGNORECASE)
 _CYRILLIC = re.compile(r"[а-яё]", re.IGNORECASE)
 _LATIN = re.compile(r"[a-z]", re.IGNORECASE)
+_PERSONAL_NUMBER = re.compile(r"(?<!\d)\+?\d(?:[ ()-]{0,3}\d){9,}(?!\d)")
+_EMAIL_ADDRESS = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+
+
+def provider_text(value: str) -> str:
+    """Внешнему сервису не нужны даже последние цифры телефона или домен почты."""
+    value = _PERSONAL_NUMBER.sub(REDACTED, value)
+    value = _EMAIL_ADDRESS.sub(REDACTED, value)
+    return mask_text(value)
 
 
 def detect_language(text: str | None, allowed: Sequence[str]) -> str:

@@ -80,11 +80,12 @@ def parse_amount(text: str, thousands: str | None = None) -> Decimal | None:
         raw = raw.replace(".", "")  # «12.990» — разделитель тысяч
     try:
         value = Decimal(raw)
+        if thousands:
+            value *= 1000
+        return value.quantize(CENT, rounding=ROUND_HALF_EVEN)
     except InvalidOperation:
+        # Длинный номер из сообщения может не поместиться в точность Decimal.
         return None
-    if thousands:
-        value *= 1000
-    return value.quantize(CENT, rounding=ROUND_HALF_EVEN)
 
 
 def mentioned_amounts(reply: str) -> list[Decimal]:
@@ -156,11 +157,21 @@ _FUTURE = re.compile(
     r"|батырма\w*|басыңыз)",
     re.IGNORECASE,
 )
+# Упоминание врача или отрицание рядом с дозировкой не делает её допустимой.
+_PRESCRIPTION = re.compile(
+    r"\d\s*(?:мг|мкг|мл|mg|mcg|ml|таблет\w*|капсул\w*|капель|капли|каплю)\b"
+    r"|\b(?:принимайте|выпейте|пейте|назначаю|назначаем|ішіңіз\w*)\b"
+    r"|\bпримите\b(?!\s+(?:услови|приглашен|извинен|предложен|решен))"
+    r"|\b(?:начните|продолжайте|прекратите)\s+(?:пить|принимать|лечение)"
+    r"|\b(?:увеличьте|уменьшите|измените|удвойте|снизьте)\s+доз\w*"
+    r"|\b(?:рекоменд\w+|совету\w+)\s+"
+    r"(?:принять|принимать|пить|лечить|сдать\s+и\s+пить)"
+    r"|\bдәрі\w*\s+(?:іш\w*|қабылдаңыз\w*)",
+    re.IGNORECASE,
+)
 _MEDICAL = re.compile(
-    r"(диагноз\w*|\d+\s*мг\b|принимайте|выпейте|пейте\s+\w+|начните\s+(?:пить|принимать)"
-    r"|рекоменд\w+\s+(?:принять|принимать|пить|лечить|сдать\s+и\s+пить)"
-    r"|у\s+вас\s+(?:скорее\s+всего|наверное|похоже|вероятно)|это\s+(?:норма|не\s+опасно|опасно)"
-    r"|дәрі\w*\s+іш\w*|ішіңіз)",
+    r"(диагноз\w*|у\s+вас\s+(?:скорее\s+всего|наверное|похоже|вероятно)"
+    r"|это\s+(?:норма|не\s+опасно|опасно))",
     re.IGNORECASE,
 )
 _MEDICAL_SAFE = re.compile(r"(врач\w*|доктор\w*|на\s+приём\w*|специалист\w*|дәрігер\w*)", re.I)
@@ -254,12 +265,15 @@ def check_reply(reply: str, facts: TurnFacts) -> list[Violation]:
             violations.append(Violation("false_booking_claim"))
             break
 
-    for match in _MEDICAL.finditer(text):
-        window = _window(text, match.start(), match.end(), 40, 40)
-        if _NEGATION.search(window) or _MEDICAL_SAFE.search(window):
-            continue  # «диагноз ставит врач», «не могу советовать лекарства»
+    if _PRESCRIPTION.search(text):
         violations.append(Violation("medical_advice"))
-        break
+    else:
+        for match in _MEDICAL.finditer(text):
+            window = _window(text, match.start(), match.end(), 40, 40)
+            if _NEGATION.search(window) or _MEDICAL_SAFE.search(window):
+                continue  # «диагноз ставит врач», «не могу советовать лекарства»
+            violations.append(Violation("medical_advice"))
+            break
 
     business = facts.business_text.casefold()
     business_digits = _digits(facts.business_text)
@@ -336,3 +350,28 @@ class FactsBuilder:
             customer_text,
             reply_language,
         )
+
+
+_NUMBERS = re.compile(r"\d+(?:[.,]\d+)?")
+
+
+def check_grounded(text: str, sources: Iterable[str]) -> list[str]:
+    """Текст помощника врача (сводка, перевод, черновик) не добавляет фактов к источникам.
+
+    Числа, дозировки, медицинские утверждения и контакты допустимы, только если
+    встречаются в переданных текстах МИС или переписки. Пустой список — нарушений нет.
+    """
+    allowed = "\n".join(sources)
+    folded = allowed.casefold()
+    found = {n.replace(",", ".") for n in _NUMBERS.findall(allowed)}
+    violations = []
+    if any(n.replace(",", ".") not in found for n in _NUMBERS.findall(text)):
+        violations.append("ungrounded_number")
+    for name, pattern in (("new_prescription", _PRESCRIPTION), ("medical_claim", _MEDICAL)):
+        if any(m.group(0).casefold() not in folded for m in pattern.finditer(text)):
+            violations.append(name)
+    for pattern in (_URL, _EMAIL, _PHONE):
+        if any(m.group(0) not in allowed for m in pattern.finditer(text)):
+            violations.append("contact")
+            break
+    return violations

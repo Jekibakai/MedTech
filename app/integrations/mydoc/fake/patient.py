@@ -22,6 +22,7 @@ if TYPE_CHECKING:
 PATIENT_PHONE = "+77000000001"
 PATIENT_FEATURES = (
     "booking",
+    "compare_visits",
     "visits",
     "history",
     "analyses",
@@ -29,6 +30,8 @@ PATIENT_FEATURES = (
     "bonuses",
     "payments",
     "chat",
+    "care",
+    "messages",
 )
 # Пациент, идентификатор занятого слота. Не занимать варианты из сценария Angime.
 DEMO_VISITS = (("aliya", "s-arai-1219-1000"), ("aliya", "s-samal-1222-1000"))
@@ -399,6 +402,9 @@ def documents(store: "DemoStore", ctx: RequestContext) -> Iterator[tuple[dict, s
             f"{label}: {fields[key]}"
             for key, label in (
                 ("complaints", "Жалобы"),
+                ("duration", "Продолжительность"),
+                ("allergies", "Аллергии"),
+                ("follow_up", "Повторный приём"),
                 ("examination", "Осмотр"),
                 ("study", "Описание исследования"),
                 ("conclusion", "Заключение"),
