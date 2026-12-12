@@ -99,6 +99,8 @@ class DemoStore:
     taken: set[str] = field(default_factory=set)
     calls: list[str] = field(default_factory=list)
     faults: dict[str, str] = field(default_factory=dict)
+    # MYDOC_FAKE_SHOW_CODES: код врача в stderr, мимо логов. Только локальная проверка.
+    show_codes: bool = False
 
     # Демо-пароли вымышлены. В реальном клиенте их проверяет только МИС.
     accounts: dict[str, tuple[str, str]] = field(

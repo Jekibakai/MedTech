@@ -1,6 +1,7 @@
 """Демо-клиент. Один экземпляр на приложение, отдельный экземпляр на тест."""
 
 import secrets
+import sys
 from collections.abc import AsyncIterator
 from dataclasses import replace
 from datetime import date, datetime, time
@@ -98,6 +99,9 @@ class FakeMyDocClient(DemoStore):
             return CODE_TTL
         code = f"{secrets.randbelow(1000000):06d}"
         self.codes[phone] = (code, monotonic() + CODE_TTL, 5)
+        if self.show_codes:
+            # Без номера телефона. Настоящая МИС отправит код в WhatsApp.
+            print(f"[FakeMyDoc] Код врача для входа: {code}", file=sys.stderr, flush=True)
         return CODE_TTL
 
     @mis_call

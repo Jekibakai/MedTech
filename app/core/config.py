@@ -50,6 +50,9 @@ class Settings(BaseSettings):
     # Пока API нет — демо-данные «Арай» и «Самал» (`integrations/mydoc/fake.py`).
     mydoc_use_fake: bool = True
     mydoc_fake_faults: dict[str, Literal["failure", "timeout", "lost_response"]] = {}
+    # Только для локальной проверки входа врача по коду: демо-МИС печатает код в stderr.
+    # По умолчанию выключено, с настоящим MyDoc не работает (код приходит в WhatsApp).
+    mydoc_fake_show_codes: bool = False
 
     # --- LLM: агент записи, черновик протокола, сводки (OpenAI-совместимый Responses API) ---
     llm_api_key: SecretStr | None = None

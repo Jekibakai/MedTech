@@ -41,6 +41,7 @@ install_cors(app, settings)
 app.state.mydoc = FakeMyDocClient.with_visits() if settings.mydoc_use_fake else None
 if settings.mydoc_use_fake:
     app.state.mydoc.faults.update(settings.mydoc_fake_faults)
+    app.state.mydoc.show_codes = settings.mydoc_fake_show_codes
 app.state.sessions = Sessions()
 install_handlers(app)
 for router in (

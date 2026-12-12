@@ -12,7 +12,10 @@
 
 import logging
 import re
+import sys
+import traceback
 from collections.abc import Mapping, MutableMapping
+from types import TracebackType
 from typing import Any
 
 REDACTED = "[redacted]"
@@ -106,14 +109,62 @@ def redact_processor(
     return event_dict
 
 
+ExcInfo = tuple[type[BaseException], BaseException, TracebackType | None]
+MAX_CHAIN = 5
+
+
+def safe_traceback(exc_info: ExcInfo) -> str:
+    """Трассировка без текста исключений: в нём бывают тело запроса и данные валидации.
+
+    Остаются тип исключения и цепочка «файл:строка в функции» — этого хватает, чтобы найти
+    место ошибки, а данных пациента в этих строках нет. Строки исходного кода не выводятся.
+    """
+    exc: BaseException | None = exc_info[1]
+    blocks: list[str] = []
+    seen: set[int] = set()
+    while exc is not None and id(exc) not in seen and len(blocks) < MAX_CHAIN:
+        seen.add(id(exc))
+        frames = traceback.extract_tb(exc.__traceback__)
+        lines = [f"  {f.filename}:{f.lineno} in {f.name}" for f in frames]
+        kind = type(exc)
+        blocks.append("\n".join([*lines, f"{kind.__module__}.{kind.__qualname__}: {REDACTED}"]))
+        exc = exc.__cause__ or (None if exc.__suppress_context__ else exc.__context__)
+    # Причина печатается первой, как в обычной трассировке Python.
+    return "Traceback (текст исключения скрыт):\n" + "\nПричина для следующей ошибки:\n".join(
+        reversed(blocks)
+    )
+
+
+def _exc_info(value: Any) -> ExcInfo | None:
+    if value is True:
+        value = sys.exc_info()
+    elif isinstance(value, BaseException):
+        value = (type(value), value, value.__traceback__)
+    if isinstance(value, tuple) and len(value) == 3 and value[1] is not None:
+        return value
+    return None
+
+
+def safe_exc_info_processor(
+    _logger: Any, _method: str, event_dict: MutableMapping[str, Any]
+) -> MutableMapping[str, Any]:
+    """Процессор structlog до `format_exc_info`: исключение → безопасная трассировка."""
+    exc_info = _exc_info(event_dict.pop("exc_info", None))
+    if exc_info:
+        event_dict["traceback"] = safe_traceback(exc_info)
+    return event_dict
+
+
 class RedactingFilter(logging.Filter):
     """Те же правила для стандартного `logging` (uvicorn, библиотеки)."""
 
     def filter(self, record: logging.LogRecord) -> bool:
         if record.name == "uvicorn.access":
             return False
-        if record.exc_info or record.exc_text:
-            # В тексте исключения могут быть тело запроса и данные валидации.
+        if exc_info := _exc_info(record.exc_info):
+            record.exc_text = safe_traceback(exc_info)
+        elif record.exc_text:
+            # Готовый текст без объекта исключения разобрать нельзя — скрываем целиком.
             record.exc_text = REDACTED
         message = record.getMessage()
         masked = mask_text(message)

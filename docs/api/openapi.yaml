@@ -5,6 +5,7 @@ info:
   description: |-
     Вход, контекст и оба кабинета работают на демо-МИС. Методы с x-planned предназначены для моков.
     В примерах входа указаны вымышленные учётные данные. Для демо входите по паролю.
+    Вход врача по коду локально: шлюз с MYDOC_FAKE_SHOW_CODES=true печатает код в свою консоль.
     После входа используйте tokens.access_token как Bearer. Сроки указаны в секундах.
     При role_selection_required=true покажите выбор роли. Для единственной роли используйте её автоматически.
     Выберите клинику и филиал из access.roles[].clinics[].branches[]. Передавайте X-Role, X-Clinic-Id и X-Branch-Id
@@ -74,7 +75,7 @@ paths:
     post:
       tags: [Вход]
       summary: Запросить код WhatsApp для врача
-      description: В демо код доступен только тестам, отправка отключена. Новый код заменяет предыдущий.
+      description: В демо отправка в WhatsApp отключена; код печатается в консоль шлюза только при MYDOC_FAKE_SHOW_CODES=true. Новый код заменяет предыдущий.
       operationId: request_code
       requestBody:
         content:

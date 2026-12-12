@@ -121,6 +121,18 @@ def request_code(api, capsys):
     return code
 
 
+def test_doctor_code_shown_only_when_enabled(api, capsys):
+    request_code(api, capsys)
+    assert capsys.readouterr().err == ""
+    app.state.mydoc.show_codes = True
+    api.post("auth/doctor/code/request", json={"phone": DOCTOR["phone"]})
+    captured = capsys.readouterr()
+    code = app.state.mydoc.codes[DOCTOR["phone"]][0]
+    assert f"Код врача для входа: {code}" in captured.err
+    assert DOCTOR["phone"] not in captured.err + captured.out
+    assert verify(api, code).status_code == 200
+
+
 def verify(api, code, phone=DOCTOR["phone"]):
     return api.post("auth/doctor/code/verify", json={"phone": phone, "code": code})
 
