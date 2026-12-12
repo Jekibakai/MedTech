@@ -1,0 +1,313 @@
+"""Демо-клиент. Один экземпляр на приложение, отдельный экземпляр на тест."""
+
+import secrets
+from dataclasses import replace
+from datetime import date, datetime, time
+from time import monotonic
+
+from app.integrations.mydoc.client import (
+    AccessDeniedError,
+    InvalidCredentialsError,
+    NotFoundError,
+    SlotTakenError,
+)
+from app.integrations.mydoc.models import (
+    Access,
+    Booking,
+    BranchAccess,
+    Clinic,
+    ClinicAccess,
+    ContextOverview,
+    Doctor,
+    RequestContext,
+    Role,
+    RoleAccess,
+    Service,
+    Slot,
+    VisitSummary,
+)
+
+from .patient import DEMO_VISITS
+from .store import ALMATY, DemoStore
+
+CODE_TTL = 180
+
+
+class FakeMyDocClient(DemoStore):
+    @classmethod
+    def with_visits(cls) -> "FakeMyDocClient":
+        client = cls()
+        for patient_id, slot_id in DEMO_VISITS:
+            slot = next(s for s in client.slots if s.id == slot_id)
+            client.taken.add(slot_id)
+            client.bookings.append(
+                Booking(f"visit-{slot_id}", slot, patient_id, "confirmed", slot_id)
+            )
+        return client
+
+    def _account(self, role: Role, phone: str) -> tuple[str, str]:
+        account = self.accounts.get(phone)
+        if not account or not self.grants.get(account[0], {}).get(role):
+            raise InvalidCredentialsError
+        return account
+
+    async def authenticate(self, role: Role, phone: str, password: str) -> str:
+        user_id, expected = self._account(role, phone)
+        if not secrets.compare_digest(password.encode(), expected.encode()):
+            raise InvalidCredentialsError
+        return user_id
+
+    async def request_doctor_code(self, phone: str) -> int:
+        # Одинаковый ответ для всех номеров, даже если врача нет в МИС.
+        try:
+            self._account("doctor", phone)
+        except InvalidCredentialsError:
+            return CODE_TTL
+        code = f"{secrets.randbelow(1000000):06d}"
+        self.codes[phone] = (code, monotonic() + CODE_TTL, 5)
+        print(f"[FakeMyDoc] OTP {code}", flush=True)
+        return CODE_TTL
+
+    async def verify_doctor_code(self, phone: str, code: str) -> str:
+        user_id, _ = self._account("doctor", phone)
+        challenge = self.codes.pop(phone, None)
+        if not challenge:
+            raise InvalidCredentialsError
+        expected, deadline, attempts = challenge
+        if monotonic() >= deadline:
+            raise InvalidCredentialsError
+        if not secrets.compare_digest(code, expected):
+            if attempts > 1:
+                self.codes[phone] = (expected, deadline, attempts - 1)
+            raise InvalidCredentialsError
+        return user_id
+
+    async def access(self, user_id: str) -> Access:
+        self.calls.append("access")
+        roles = []
+        for role, grants in self.grants.get(user_id, {}).items():
+            clinics = []
+            for clinic in self.clinics:
+                branches = tuple(
+                    BranchAccess(b.id, b.clinic_id, b.name, b.address, grants[b.id])
+                    for b in clinic.branches
+                    if grants.get(b.id)
+                )
+                if branches:
+                    clinics.append(ClinicAccess(clinic.id, clinic.name, branches))
+            if clinics:
+                roles.append(RoleAccess(role, tuple(clinics)))
+        if not roles:
+            raise AccessDeniedError
+        return Access(user_id, tuple(roles))
+
+    async def context_overview(self, context: RequestContext) -> ContextOverview:
+        services = []
+        visits = []
+        if "booking" in context.features:
+            services = await self.search_services(context.clinic_id, "")
+        for booking in self.bookings:
+            slot = booking.slot
+            if slot.clinic_id != context.clinic_id or slot.branch_id != context.branch_id:
+                continue
+            if context.role == "patient":
+                if "visits" not in context.features or booking.patient_id != context.user_id:
+                    continue
+            elif "schedule" not in context.features or slot.doctor_id != context.user_id:
+                continue
+            visits.append(VisitSummary(booking.id, slot, booking.status))
+        return ContextOverview(context, services, visits)
+
+    async def patient_clinics(self, patient_id: str) -> list[Clinic]:
+        self.calls.append("patient_clinics")
+        grants = self.grants.get(patient_id, {}).get("patient", {})
+        clinics = []
+        for clinic in self.clinics:
+            branches = tuple(b for b in clinic.branches if grants.get(b.id))
+            if branches:
+                clinics.append(replace(clinic, branches=branches))
+        return clinics
+
+    def _patient_can(self, patient_id: str, slot: Slot, feature: str) -> bool:
+        grants = self.grants.get(patient_id, {}).get("patient", {})
+        return feature in grants.get(slot.branch_id, ())
+
+    async def search_services(self, clinic_id: str | None, query: str) -> list[Service]:
+        self.calls.append("search_services")
+        words = query.casefold().split()
+        return [
+            s
+            for s in self.services
+            if (clinic_id is None or s.clinic_id == clinic_id)
+            and (not words or any(w in s.name.casefold() or w in s.specialty for w in words))
+        ]
+
+    async def get_doctor(self, doctor_id: str) -> Doctor:
+        for doctor in self.doctors:
+            if doctor.id == doctor_id:
+                return doctor
+        raise NotFoundError(doctor_id)
+
+    async def get_service(self, service_id: str) -> Service:
+        for service in self.services:
+            if service.id == service_id:
+                return service
+        raise NotFoundError(service_id)
+
+    async def free_slots(
+        self,
+        *,
+        query: str,
+        day_from: date,
+        day_to: date,
+        time_from: time | None = None,
+        time_to: time | None = None,
+        clinic_id: str | None = None,
+        branch_id: str | None = None,
+        doctor_id: str | None = None,
+    ) -> list[Slot]:
+        self.calls.append("free_slots")
+        services = {s.id for s in await self.search_services(clinic_id, query)}
+        found = []
+        for slot in self.slots:
+            local = slot.start.astimezone(ALMATY)
+            if (
+                slot.id in self.taken
+                or slot.service_id not in services
+                or not day_from <= local.date() <= day_to
+                or (time_from is not None and local.time() < time_from)
+                or (time_to is not None and local.time() > time_to)
+                or (branch_id is not None and slot.branch_id != branch_id)
+                or (doctor_id is not None and slot.doctor_id != doctor_id)
+            ):
+                continue
+            found.append(slot)
+        return sorted(found, key=lambda s: s.start)
+
+    async def get_slot(self, slot_id: str) -> Slot | None:
+        self.calls.append("get_slot")
+        if slot_id in self.taken:
+            return None
+        return next((s for s in self.slots if s.id == slot_id), None)
+
+    async def create_booking(
+        self, *, patient_id: str, slot_id: str, idempotency_key: str
+    ) -> Booking:
+        self.calls.append("create_booking")
+        existing = await self.find_booking(patient_id=patient_id, idempotency_key=idempotency_key)
+        if existing is not None:
+            return existing
+        slot = await self.get_slot(slot_id)
+        if slot is None:
+            raise SlotTakenError(slot_id)
+        if not self._patient_can(patient_id, slot, "booking"):
+            raise AccessDeniedError
+        booking = Booking(
+            f"b-{len(self.bookings) + 1}", slot, patient_id, "created", idempotency_key
+        )
+        self.bookings.append(booking)
+        self.taken.add(slot_id)
+        return booking
+
+    async def find_booking(self, *, patient_id: str, idempotency_key: str) -> Booking | None:
+        for booking in self.bookings:
+            if booking.patient_id == patient_id and booking.idempotency_key == idempotency_key:
+                if not self._patient_can(patient_id, booking.slot, "booking"):
+                    raise AccessDeniedError
+                return booking
+        return None
+
+    async def patient_bookings(self, patient_id: str) -> list[Booking]:
+        return [
+            b
+            for b in self.bookings
+            if b.patient_id == patient_id and self._patient_can(patient_id, b.slot, "visits")
+        ]
+
+    def take(self, slot_id: str) -> None:
+        """Тест: слот занял кто-то другой."""
+        self.taken.add(slot_id)
+
+    def move(self, slot_id: str, start: datetime) -> None:
+        """Тест: администратор перенёс время."""
+        self.slots = [replace(s, start=start) if s.id == slot_id else s for s in self.slots]
+
+    # Кабинет пациента (A2)
+    async def patient_home(self, ctx: RequestContext) -> dict:
+        raise NotImplementedError
+
+    async def patient_doctors(self, ctx: RequestContext, service_id: str) -> list[Doctor]:
+        raise NotImplementedError
+
+    async def patient_visits(self, ctx: RequestContext) -> list[Booking]:
+        raise NotImplementedError
+
+    async def patient_visit(self, ctx: RequestContext, visit_id: str) -> Booking:
+        raise NotImplementedError
+
+    async def cancel_visit(
+        self, ctx: RequestContext, visit_id: str, idempotency_key: str
+    ) -> Booking:
+        raise NotImplementedError
+
+    async def reschedule_visit(
+        self, ctx: RequestContext, visit_id: str, slot_id: str, idempotency_key: str
+    ) -> Booking:
+        raise NotImplementedError
+
+    async def patient_history(self, ctx: RequestContext) -> list[dict]:
+        raise NotImplementedError
+
+    async def patient_analyses(self, ctx: RequestContext) -> list[dict]:
+        raise NotImplementedError
+
+    async def patient_documents(self, ctx: RequestContext) -> list[dict]:
+        raise NotImplementedError
+
+    async def download_document(self, ctx: RequestContext, document_id: str) -> bytes:
+        raise NotImplementedError
+
+    async def patient_bonuses(self, ctx: RequestContext) -> dict:
+        raise NotImplementedError
+
+    async def patient_payments(self, ctx: RequestContext) -> list[dict]:
+        raise NotImplementedError
+
+    async def create_payment(
+        self, ctx: RequestContext, visit_id: str, idempotency_key: str
+    ) -> dict:
+        raise NotImplementedError
+
+    async def payment_status(self, ctx: RequestContext, idempotency_key: str) -> dict:
+        raise NotImplementedError
+
+    # Кабинет врача (A3)
+    async def doctor_schedule(self, ctx: RequestContext, day: date) -> list[dict]:
+        raise NotImplementedError
+
+    async def set_visit_status(self, ctx: RequestContext, visit_id: str, status: str) -> dict:
+        raise NotImplementedError
+
+    async def patient_chart(self, ctx: RequestContext, patient_id: str) -> dict:
+        raise NotImplementedError
+
+    async def protocol_templates(self, ctx: RequestContext) -> list[dict]:
+        raise NotImplementedError
+
+    async def get_protocol(self, ctx: RequestContext, visit_id: str) -> dict:
+        raise NotImplementedError
+
+    async def save_protocol(
+        self,
+        ctx: RequestContext,
+        visit_id: str,
+        template_id: str,
+        fields: dict[str, str],
+        idempotency_key: str,
+    ) -> dict:
+        raise NotImplementedError
+
+    async def publish_protocol(
+        self, ctx: RequestContext, visit_id: str, idempotency_key: str
+    ) -> dict:
+        raise NotImplementedError

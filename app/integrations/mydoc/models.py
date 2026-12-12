@@ -7,6 +7,7 @@
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
+from typing import Literal
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,3 +63,53 @@ class Booking:
     patient_id: str
     status: str  # created | confirmed | cancelled | …
     idempotency_key: str
+
+
+type Role = Literal["patient", "doctor"]
+
+
+@dataclass(frozen=True, slots=True)
+class BranchAccess(Branch):
+    features: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class ClinicAccess:
+    id: str
+    name: str
+    branches: tuple[BranchAccess, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class RoleAccess:
+    role: Role
+    clinics: tuple[ClinicAccess, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class Access:
+    user_id: str
+    roles: tuple[RoleAccess, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class RequestContext:
+    user_id: str
+    role: Role
+    clinic_id: str
+    branch_id: str
+    features: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class VisitSummary:
+    id: str
+    slot: Slot
+    status: str
+
+
+@dataclass(frozen=True, slots=True)
+class ContextOverview:
+    context: RequestContext
+    services: list[Service]
+    visits: list[VisitSummary]

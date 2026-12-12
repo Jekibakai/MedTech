@@ -1,0 +1,1523 @@
+openapi: 3.1.0
+info:
+  title: MyDoc Gateway · мобильный API
+  version: v0
+  description: |-
+    Вход и контекст работают на демо-МИС. Методы с x-planned предназначены для моков.
+    В примерах входа указаны вымышленные учётные данные. Для проверки кода замените 000000 значением из консоли.
+    После входа используйте tokens.access_token как Bearer. Сроки указаны в секундах.
+    При role_selection_required=true покажите выбор роли. Для единственной роли используйте её автоматически.
+    Выберите клинику и филиал из access.roles[].clinics[].branches[]. Передавайте X-Role, X-Clinic-Id и X-Branch-Id
+    в каждом запросе кабинета и чата. Например, patient / arai / arai-center или patient / samal / samal-main.
+    При переключении замените заголовки, сбросьте данные прежнего контекста и загрузите новые.
+    Сервер сверяет выбор и функции филиала с МИС при каждом запросе. Идентификатор пользователя берётся из сессии.
+
+    При 401 session_expired один раз обновите пару через /api/v1/auth/refresh. При отказе обновления войдите снова.
+    Суммы в тенге передаются десятичными строками, время слота содержит смещение UTC, дата локальна для филиала.
+    После обрыва связи проверьте статус операции в МИС перед повтором с тем же Idempotency-Key.
+tags:
+- {name: Вход, description: Демо-МИС}
+- {name: Контекст, description: Демо-МИС}
+- {name: Пациент, description: Планируется · роль patient}
+- {name: Врач, description: Планируется · роль doctor}
+- {name: Чат, description: Планируется · роль patient}
+paths:
+  /api/v1/auth/patient/login:
+    post:
+      tags: [Вход]
+      summary: Вход пациента по номеру WhatsApp и паролю
+      operationId: patient_login
+      requestBody:
+        content:
+          application/json:
+            example: {phone: '+77000000001', password: aliya-demo}
+            schema: {$ref: '#/components/schemas/PasswordLogin'}
+        required: true
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/LoginResult'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        '401': {$ref: '#/components/responses/InvalidCredentials'}
+        '403': {$ref: '#/components/responses/Denied'}
+  /api/v1/auth/doctor/login:
+    post:
+      tags: [Вход]
+      summary: Вход врача по номеру WhatsApp и паролю
+      operationId: doctor_login
+      requestBody:
+        content:
+          application/json:
+            example: {phone: '+77000000002', password: dana-demo}
+            schema: {$ref: '#/components/schemas/PasswordLogin'}
+        required: true
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/LoginResult'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        '401': {$ref: '#/components/responses/InvalidCredentials'}
+        '403': {$ref: '#/components/responses/Denied'}
+  /api/v1/auth/doctor/code/request:
+    post:
+      tags: [Вход]
+      summary: Запросить код WhatsApp для врача
+      description: В демо код выводится в тестовую консоль. Новый код заменяет предыдущий.
+      operationId: request_code
+      requestBody:
+        content:
+          application/json:
+            example: {phone: '+77000000002'}
+            schema: {$ref: '#/components/schemas/Phone'}
+        required: true
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CodeExpiry'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/auth/doctor/code/verify:
+    post:
+      tags: [Вход]
+      summary: Войти по одноразовому коду врача
+      operationId: verify_code
+      requestBody:
+        content:
+          application/json:
+            example: {phone: '+77000000002', code: '000000'}
+            schema: {$ref: '#/components/schemas/VerifyCode'}
+        required: true
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/LoginResult'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        '401': {$ref: '#/components/responses/InvalidCredentials'}
+        '403': {$ref: '#/components/responses/Denied'}
+  /api/v1/auth/refresh:
+    post:
+      tags: [Вход]
+      summary: Обновить сессию и отозвать старую пару токенов
+      operationId: refresh
+      requestBody:
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Refresh'}
+        required: true
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Tokens'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '401': {$ref: '#/components/responses/Expired'}
+  /api/v1/auth/logout:
+    post:
+      tags: [Вход]
+      summary: Завершить сессию и отозвать оба токена
+      operationId: logout
+      responses:
+        '204': {description: Сессия завершена}
+        '401': {$ref: '#/components/responses/Expired'}
+      security:
+      - HTTPBearer: []
+  /api/v1/context:
+    get:
+      tags: [Контекст]
+      summary: Получить роли, клиники, филиалы и функции из МИС
+      operationId: available_contexts
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Access'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+      security:
+      - HTTPBearer: []
+  /api/v1/context/current:
+    get:
+      tags: [Контекст]
+      summary: Проверить выбор и получить доступные услуги и приёмы
+      description: Выбор действует только в этом запросе. Повторяйте три заголовка в кабинете.
+      operationId: current_context
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ContextOverview'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /health:
+    get:
+      summary: Состояние шлюза
+      operationId: health_health_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                additionalProperties: {type: string}
+                type: object
+  /api/v1/patient/home:
+    get:
+      tags: [Пациент]
+      summary: Главная и ближайший визит
+      operationId: patientHome
+      x-planned: true
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Home'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/patient/services:
+    get:
+      tags: [Пациент]
+      summary: Услуги выбранного филиала
+      operationId: services
+      x-planned: true
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      - name: q
+        in: query
+        required: false
+        schema: {type: string}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Service'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/patient/doctors:
+    get:
+      tags: [Пациент]
+      summary: Врачи по услуге
+      operationId: doctors
+      x-planned: true
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      - name: service_id
+        in: query
+        required: true
+        schema: {type: string}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Doctor'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/patient/dates:
+    get:
+      tags: [Пациент]
+      summary: Доступные даты врача
+      operationId: availableDates
+      x-planned: true
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      - name: service_id
+        in: query
+        required: true
+        schema: {type: string}
+      - name: doctor_id
+        in: query
+        required: true
+        schema: {type: string}
+      - name: date_from
+        in: query
+        required: true
+        schema: {type: string, format: date}
+      - name: date_to
+        in: query
+        required: true
+        schema: {type: string, format: date}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {type: string, format: date}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/patient/slots:
+    get:
+      tags: [Пациент]
+      summary: Свободные окна на дату
+      operationId: availableSlots
+      x-planned: true
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      - name: service_id
+        in: query
+        required: true
+        schema: {type: string}
+      - name: doctor_id
+        in: query
+        required: true
+        schema: {type: string}
+      - name: date
+        in: query
+        required: true
+        schema: {type: string, format: date}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Slot'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/patient/slots/{slot_id}:
+    get:
+      tags: [Пациент]
+      summary: Проверить время и условия записи
+      operationId: previewSlot
+      x-planned: true
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      - name: slot_id
+        in: path
+        required: true
+        schema: {type: string}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BookingPreview'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        '409': {$ref: '#/components/responses/SlotTaken'}
+  /api/v1/patient/bookings/confirm:
+    post:
+      tags: [Пациент]
+      summary: Подтвердить запись
+      operationId: confirmBooking
+      x-planned: true
+      description: Только по нажатию пациента. МИС повторно проверяет слот. При 409 покажите error.alternatives. Новый
+        слот требует нового ключа.
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      - {$ref: '#/components/parameters/IdempotencyKey'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SlotChoice'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Visit'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        '409': {$ref: '#/components/responses/SlotTaken'}
+  /api/v1/patient/bookings/status:
+    get:
+      tags: [Пациент]
+      summary: Найти запись по ключу подтверждения
+      operationId: bookingStatus
+      x-planned: true
+      description: При 404 запись по ключу не найдена. Повторите исходный запрос с тем же ключом.
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      - {$ref: '#/components/parameters/IdempotencyKey'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Visit'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/patient/visits:
+    get:
+      tags: [Пациент]
+      summary: Предстоящие и прошедшие визиты
+      operationId: visits
+      x-planned: true
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      - name: status
+        in: query
+        required: false
+        schema: {type: string}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Visit'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/patient/visits/{visit_id}:
+    get:
+      tags: [Пациент]
+      summary: Детали визита
+      operationId: visit
+      x-planned: true
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      - name: visit_id
+        in: path
+        required: true
+        schema: {type: string}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Visit'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/patient/visits/{visit_id}/cancel:
+    post:
+      tags: [Пациент]
+      summary: Отменить визит по правилам клиники
+      operationId: cancelVisit
+      x-planned: true
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      - {$ref: '#/components/parameters/IdempotencyKey'}
+      - name: visit_id
+        in: path
+        required: true
+        schema: {type: string}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Visit'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/patient/visits/{visit_id}/reschedule:
+    post:
+      tags: [Пациент]
+      summary: Перенести запись на другой слот
+      operationId: rescheduleVisit
+      x-planned: true
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      - {$ref: '#/components/parameters/IdempotencyKey'}
+      - name: visit_id
+        in: path
+        required: true
+        schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SlotChoice'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Visit'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        '409': {$ref: '#/components/responses/SlotTaken'}
+  /api/v1/patient/history:
+    get:
+      tags: [Пациент]
+      summary: История и опубликованные заключения, рекомендации и назначения
+      operationId: history
+      x-planned: true
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      - name: visit_id
+        in: query
+        required: false
+        schema: {type: string}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Entry'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/patient/analyses:
+    get:
+      tags: [Пациент]
+      summary: Результаты анализов и файлы
+      operationId: analyses
+      x-planned: true
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Analysis'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/patient/documents:
+    get:
+      tags: [Пациент]
+      summary: Документы и медиа клиники
+      operationId: documents
+      x-planned: true
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      - name: visit_id
+        in: query
+        required: false
+        schema: {type: string}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Document'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/patient/documents/{document_id}/download:
+    get:
+      tags: [Пациент]
+      summary: Скачать документ
+      operationId: downloadDocument
+      x-planned: true
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      - name: document_id
+        in: path
+        required: true
+        schema: {type: string}
+      responses:
+        '200':
+          description: Файл из МИС
+          content:
+            application/octet-stream:
+              schema: {type: string, format: binary}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/patient/bonuses:
+    get:
+      tags: [Пациент]
+      summary: Баланс, условия и история бонусов выбранной клиники
+      operationId: bonuses
+      x-planned: true
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Bonuses'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/patient/payments:
+    get:
+      tags: [Пациент]
+      summary: Платежи и чеки выбранной клиники
+      operationId: payments
+      x-planned: true
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Payment'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    post:
+      tags: [Пациент]
+      summary: Получить ссылку на оплату визита через МИС
+      operationId: createPayment
+      x-planned: true
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      - {$ref: '#/components/parameters/IdempotencyKey'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PaymentRequest'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Payment'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/patient/payments/status:
+    get:
+      tags: [Пациент]
+      summary: Проверить статус платежа в МИС по ключу
+      operationId: paymentStatus
+      x-planned: true
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      - {$ref: '#/components/parameters/IdempotencyKey'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Payment'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/doctor/schedule:
+    get:
+      tags: [Врач]
+      summary: Расписание врача, включая свободные окна
+      operationId: schedule
+      x-planned: true
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      - name: date
+        in: query
+        required: true
+        schema: {type: string, format: date}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Appointment'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/doctor/visits/{visit_id}/status:
+    patch:
+      tags: [Врач]
+      summary: Изменить статус приёма
+      operationId: setVisitStatus
+      x-planned: true
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      - name: visit_id
+        in: path
+        required: true
+        schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/VisitStatus'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Appointment'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/doctor/patients/{patient_id}/chart:
+    get:
+      tags: [Врач]
+      summary: Открыть доступные врачу данные карты
+      operationId: chart
+      x-planned: true
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      - name: patient_id
+        in: path
+        required: true
+        schema: {type: string}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PatientChart'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/doctor/templates:
+    get:
+      tags: [Врач]
+      summary: Шаблоны протоколов МИС с полями
+      operationId: templates
+      x-planned: true
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/ProtocolTemplate'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/doctor/visits/{visit_id}/protocol:
+    get:
+      tags: [Врач]
+      summary: Прочитать протокол визита
+      operationId: protocol
+      x-planned: true
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      - name: visit_id
+        in: path
+        required: true
+        schema: {type: string}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Protocol'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    put:
+      tags: [Врач]
+      summary: Сохранить протокол по шаблону
+      operationId: saveProtocol
+      x-planned: true
+      description: МИС определяет пациента и врача по визиту. До публикации пациенту протокол недоступен.
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      - {$ref: '#/components/parameters/IdempotencyKey'}
+      - name: visit_id
+        in: path
+        required: true
+        schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ProtocolInput'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Protocol'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/doctor/visits/{visit_id}/protocol/publish:
+    post:
+      tags: [Врач]
+      summary: Опубликовать протокол в истории пациента
+      operationId: publishProtocol
+      x-planned: true
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      - {$ref: '#/components/parameters/IdempotencyKey'}
+      - name: visit_id
+        in: path
+        required: true
+        schema: {type: string}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Protocol'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/chat:
+    post:
+      tags: [Чат]
+      summary: Ответ помощника и варианты записи
+      operationId: chat
+      x-planned: true
+      description: Роль patient. Передайте историю с последним сообщением пациента. Сравнение возможно только между доступными
+        клиниками. Перед подтверждением выберите клинику и филиал варианта и вызовите POST /api/v1/patient/bookings/confirm
+        с slot_id.
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ChatRequest'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ChatReply'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+components:
+  schemas:
+    Access:
+      properties:
+        user_id: {type: string}
+        roles:
+          items: {$ref: '#/components/schemas/RoleAccess'}
+          type: array
+      type: object
+      required: [user_id, roles]
+    BranchAccess:
+      properties:
+        id: {type: string}
+        clinic_id: {type: string}
+        name: {type: string}
+        address: {type: string}
+        features:
+          description: Функции МИС для выбранной роли в филиале.
+          examples:
+          - [booking, visits, history, analyses, documents, bonuses, payments, chat]
+          - [schedule, visit_status, chart, protocols]
+          items: {type: string}
+          type: array
+      type: object
+      required: [id, clinic_id, name, address, features]
+    ClinicAccess:
+      properties:
+        id: {type: string}
+        name: {type: string}
+        branches:
+          items: {$ref: '#/components/schemas/BranchAccess'}
+          type: array
+      type: object
+      required: [id, name, branches]
+    CodeExpiry:
+      properties:
+        expires_in: {type: integer}
+      type: object
+      required: [expires_in]
+      description: В демо 180 секунд, не более пяти попыток.
+    ContextOverview:
+      properties:
+        context: {$ref: '#/components/schemas/RequestContext'}
+        services:
+          items: {$ref: '#/components/schemas/Service'}
+          type: array
+        visits:
+          items: {$ref: '#/components/schemas/VisitSummary'}
+          type: array
+      type: object
+      required: [context, services, visits]
+    LoginResult:
+      properties:
+        tokens: {$ref: '#/components/schemas/Tokens'}
+        access: {$ref: '#/components/schemas/Access'}
+        role_selection_required: {type: boolean}
+      type: object
+      required: [tokens, access, role_selection_required]
+    PasswordLogin:
+      properties:
+        phone:
+          type: string
+          pattern: ^\+[1-9][0-9]{7,14}$
+          examples: ['+77000000001']
+        password: {type: string, maxLength: 256, minLength: 1, format: password, writeOnly: true}
+      type: object
+      required: [phone, password]
+    Phone:
+      properties:
+        phone:
+          type: string
+          pattern: ^\+[1-9][0-9]{7,14}$
+          examples: ['+77000000001']
+      type: object
+      required: [phone]
+    Refresh:
+      properties:
+        refresh_token: {type: string, minLength: 1, format: password, writeOnly: true}
+      type: object
+      required: [refresh_token]
+    RequestContext:
+      properties:
+        user_id: {type: string}
+        role: {$ref: '#/components/schemas/Role'}
+        clinic_id: {type: string}
+        branch_id: {type: string}
+        features:
+          description: Функции МИС для выбранной роли в филиале.
+          examples:
+          - [booking, visits, history, analyses, documents, bonuses, payments, chat]
+          - [schedule, visit_status, chart, protocols]
+          items: {type: string}
+          type: array
+      type: object
+      required: [user_id, role, clinic_id, branch_id, features]
+    Role:
+      type: string
+      enum: [patient, doctor]
+    RoleAccess:
+      properties:
+        role: {$ref: '#/components/schemas/Role'}
+        clinics:
+          items: {$ref: '#/components/schemas/ClinicAccess'}
+          type: array
+      type: object
+      required: [role, clinics]
+    Service:
+      properties:
+        id: {type: string}
+        clinic_id: {type: string}
+        name: {type: string}
+        specialty: {type: string}
+        price:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+        duration_minutes: {type: integer}
+      type: object
+      required: [id, clinic_id, name, specialty, price, duration_minutes]
+    Slot:
+      properties:
+        id: {type: string}
+        clinic_id: {type: string}
+        branch_id: {type: string}
+        doctor_id: {type: string}
+        service_id: {type: string}
+        start: {type: string, format: date-time}
+        duration_minutes: {type: integer}
+        price:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+      type: object
+      required: [id, clinic_id, branch_id, doctor_id, service_id, start, duration_minutes, price]
+    Tokens:
+      properties:
+        access_token: {type: string}
+        refresh_token: {type: string}
+        expires_in: {type: integer}
+        refresh_expires_in: {type: integer}
+      type: object
+      required: [access_token, refresh_token, expires_in, refresh_expires_in]
+      description: В демо access_token действует 900 с, refresh_token — 604800 с. Обновление заменяет оба.
+    VerifyCode:
+      properties:
+        phone:
+          type: string
+          pattern: ^\+[1-9][0-9]{7,14}$
+          examples: ['+77000000001']
+        code: {type: string, pattern: '^[0-9]{6}$'}
+      type: object
+      required: [phone, code]
+    VisitSummary:
+      properties:
+        id: {type: string}
+        slot: {$ref: '#/components/schemas/Slot'}
+        status: {type: string}
+      type: object
+      required: [id, slot, status]
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              enum: [mydoc_unavailable, slot_taken, access_denied, session_expired, invalid_credentials, not_found, validation_error,
+                http_error]
+            message: {type: string}
+            alternatives:
+              type: array
+              items: {$ref: '#/components/schemas/Slot'}
+    Home:
+      type: object
+      required: [next_visit]
+      properties:
+        next_visit:
+          anyOf:
+          - {$ref: '#/components/schemas/Visit'}
+          - {type: 'null'}
+    Doctor:
+      type: object
+      required: [id, clinic_id, name, specialty, branch_ids]
+      properties:
+        id: {type: string}
+        clinic_id: {type: string}
+        name: {type: string}
+        specialty: {type: string}
+        branch_ids:
+          type: array
+          items: {type: string}
+    Visit:
+      type: object
+      required: [id, slot, status, clinic, branch, address, doctor, service, can_cancel, can_reschedule]
+      properties:
+        id: {type: string}
+        slot: {$ref: '#/components/schemas/Slot'}
+        status: {type: string}
+        clinic: {type: string}
+        branch: {type: string}
+        address: {type: string}
+        doctor: {type: string}
+        service: {type: string}
+        can_cancel: {type: boolean}
+        can_reschedule: {type: boolean}
+    SlotChoice:
+      type: object
+      required: [slot_id]
+      properties:
+        slot_id: {type: string}
+    BookingPreview:
+      type: object
+      required: [slot, clinic, branch, address, doctor, service]
+      properties:
+        slot: {$ref: '#/components/schemas/Slot'}
+        clinic: {type: string}
+        branch: {type: string}
+        address: {type: string}
+        doctor: {type: string}
+        service: {type: string}
+    Entry:
+      type: object
+      required: [visit_id, clinic_id, branch_id, date, doctor, conclusion, recommendations, prescriptions, document_ids]
+      properties:
+        visit_id: {type: string}
+        clinic_id: {type: string}
+        branch_id: {type: string}
+        date: {type: string, format: date}
+        doctor: {type: string}
+        conclusion:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+        recommendations:
+          type: array
+          items: {type: string}
+        prescriptions:
+          type: array
+          items: {type: string}
+        document_ids:
+          type: array
+          items: {type: string}
+    Analysis:
+      type: object
+      required: [id, clinic_id, branch_id, date, name, result, document_ids]
+      properties:
+        id: {type: string}
+        clinic_id: {type: string}
+        branch_id: {type: string}
+        date: {type: string, format: date}
+        name: {type: string}
+        result: {type: string}
+        document_ids:
+          type: array
+          items: {type: string}
+    Document:
+      type: object
+      required: [id, clinic_id, branch_id, date, visit_id, name, kind, media_type]
+      properties:
+        id: {type: string}
+        clinic_id: {type: string}
+        branch_id: {type: string}
+        date: {type: string, format: date}
+        visit_id:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+        name: {type: string}
+        kind: {type: string}
+        media_type: {type: string}
+    Bonuses:
+      type: object
+      required: [clinic_id, balance, terms, history]
+      properties:
+        clinic_id: {type: string}
+        balance: {type: string, pattern: '^-?[0-9]+(\.[0-9]{1,2})?$'}
+        terms: {type: string}
+        history:
+          type: array
+          items:
+            type: object
+            required: [branch_id, date, amount, expires]
+            properties:
+              branch_id: {type: string}
+              date: {type: string, format: date}
+              amount: {type: string, pattern: '^-?[0-9]+(\.[0-9]{1,2})?$'}
+              expires:
+                anyOf:
+                - {type: string, format: date}
+                - {type: 'null'}
+    Payment:
+      type: object
+      required: [id, visit_id, clinic_id, branch_id, date, amount, prepaid, status, checkout_url, document_ids]
+      properties:
+        id: {type: string}
+        visit_id: {type: string}
+        clinic_id: {type: string}
+        branch_id: {type: string}
+        date: {type: string, format: date}
+        amount: {type: string, pattern: '^-?[0-9]+(\.[0-9]{1,2})?$'}
+        prepaid: {type: string, pattern: '^-?[0-9]+(\.[0-9]{1,2})?$'}
+        status:
+          type: string
+          enum: [pending, paid, failed, refunded]
+        checkout_url:
+          anyOf:
+          - {type: string, format: uri}
+          - {type: 'null'}
+        document_ids:
+          type: array
+          items: {type: string}
+    PaymentRequest:
+      type: object
+      required: [visit_id]
+      properties:
+        visit_id: {type: string}
+    Appointment:
+      type: object
+      required: [slot, service, visit_id, patient_id, patient_name, status, allowed_statuses]
+      properties:
+        slot: {$ref: '#/components/schemas/Slot'}
+        service: {type: string}
+        visit_id:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+        patient_id:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+        patient_name:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+        status: {type: string}
+        allowed_statuses:
+          type: array
+          items: {type: string}
+    VisitStatus:
+      type: object
+      required: [status]
+      properties:
+        status: {type: string, description: Одно из allowed_statuses в расписании МИС.}
+    PatientChart:
+      type: object
+      required: [patient_id, name, history, analyses, documents]
+      properties:
+        patient_id: {type: string}
+        name: {type: string}
+        history:
+          type: array
+          items: {$ref: '#/components/schemas/Entry'}
+        analyses:
+          type: array
+          items: {$ref: '#/components/schemas/Analysis'}
+        documents:
+          type: array
+          items: {$ref: '#/components/schemas/Document'}
+    ProtocolTemplate:
+      type: object
+      required: [id, name, fields]
+      properties:
+        id: {type: string}
+        name: {type: string}
+        fields:
+          type: array
+          items:
+            type: object
+            required: [id, label, required, format]
+            properties:
+              id: {type: string}
+              label: {type: string}
+              required: {type: boolean}
+              format: {type: string}
+    ProtocolInput:
+      type: object
+      required: [template_id, fields]
+      properties:
+        template_id: {type: string}
+        fields:
+          type: object
+          additionalProperties: {type: string}
+          description: Значения по ID полей шаблона. Обязательные поля проверяет МИС.
+    Protocol:
+      type: object
+      required: [id, visit_id, content, status, updated_at]
+      properties:
+        id: {type: string}
+        visit_id: {type: string}
+        content: {$ref: '#/components/schemas/ProtocolInput'}
+        status:
+          type: string
+          enum: [saved, published]
+        updated_at: {type: string, format: date-time}
+    ChatRequest:
+      type: object
+      required: [language, messages]
+      properties:
+        language:
+          type: string
+          enum: [ru, kk]
+        messages:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [sender_type, text]
+            properties:
+              sender_type:
+                type: string
+                enum: [patient, ai, admin]
+              text: {type: string}
+    Offer:
+      type: object
+      required: [slot_id, clinic_id, branch_id, clinic, branch, address, doctor, specialty, service, date, time, duration_minutes,
+        price]
+      properties:
+        slot_id: {type: string}
+        clinic_id: {type: string}
+        branch_id: {type: string}
+        clinic: {type: string}
+        branch:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+        address:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+        doctor: {type: string}
+        specialty: {type: string}
+        service: {type: string}
+        date: {type: string, format: date}
+        time:
+          type: string
+          examples: ['10:30']
+        duration_minutes: {type: integer}
+        price: {type: string}
+    ChatReply:
+      type: object
+      required: [reply, offers, handoff_reason]
+      properties:
+        reply: {type: string}
+        offers:
+          type: array
+          items: {$ref: '#/components/schemas/Offer'}
+        handoff_reason:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+      description: При непустом handoff_reason диалог передаётся администратору. Вариант из offers не создаёт запись.
+  securitySchemes:
+    HTTPBearer: {type: http, scheme: bearer}
+  parameters:
+    Role:
+      example: patient
+      name: X-Role
+      in: header
+      required: true
+      schema: {$ref: '#/components/schemas/Role'}
+    ClinicId:
+      example: arai
+      name: X-Clinic-Id
+      in: header
+      required: true
+      schema: {type: string, minLength: 1}
+    BranchId:
+      example: arai-center
+      name: X-Branch-Id
+      in: header
+      required: true
+      schema: {type: string, minLength: 1}
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Уникальный ключ одного действия. При повторе того же запроса сохраните ключ.
+      schema: {type: string, minLength: 1, maxLength: 128}
+  responses:
+    Unavailable:
+      description: Ответ от MyDoc не получен.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+          example:
+            error: {code: mydoc_unavailable, message: Ответ от MyDoc не получен.}
+    SlotTaken:
+      description: Время уже занято. Выберите другой вариант.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+          example:
+            error:
+              code: slot_taken
+              message: Время уже занято. Выберите другой вариант.
+              alternatives: []
+    Denied:
+      description: Нет доступа к выбранному контексту или действию.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+          example:
+            error: {code: access_denied, message: Нет доступа к выбранному контексту или действию.}
+    Expired:
+      description: Сессия недействительна. Обновите её или войдите снова.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+          example:
+            error: {code: session_expired, message: Сессия недействительна. Обновите её или войдите снова.}
+    InvalidCredentials:
+      description: Неверный номер, пароль или одноразовый код.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+          example:
+            error: {code: invalid_credentials, message: 'Неверный номер, пароль или одноразовый код.'}
+    NotFound:
+      description: Данные не найдены.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+          example:
+            error: {code: not_found, message: Данные не найдены.}
+    Validation:
+      description: Проверьте формат запроса и обязательные поля.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+          example:
+            error: {code: validation_error, message: Проверьте формат запроса и обязательные поля.}

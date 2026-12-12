@@ -1,0 +1,49 @@
+"""Стабильные коды API без данных запроса и текста внутренних исключений."""
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException
+
+from app.integrations.mydoc.client import MyDocError
+from app.services.auth import SessionExpired
+
+ERRORS = {
+    "mydoc_unavailable": (503, "Ответ от MyDoc не получен."),
+    "slot_taken": (409, "Время уже занято. Выберите другой вариант."),
+    "access_denied": (403, "Нет доступа к выбранному контексту или действию."),
+    "session_expired": (401, "Сессия недействительна. Обновите её или войдите снова."),
+    "invalid_credentials": (401, "Неверный номер, пароль или одноразовый код."),
+    "not_found": (404, "Данные не найдены."),
+    "validation_error": (422, "Проверьте формат запроса и обязательные поля."),
+}
+
+
+def error(code: str) -> JSONResponse:
+    status, message = ERRORS[code]
+    headers = {"WWW-Authenticate": "Bearer"} if code == "session_expired" else {}
+    return JSONResponse({"error": {"code": code, "message": message}}, status, headers)
+
+
+def install_handlers(app: FastAPI) -> None:
+    @app.exception_handler(MyDocError)
+    async def mydoc_error(request: Request, exc: MyDocError) -> JSONResponse:
+        return error(exc.code if exc.code in ERRORS else "mydoc_unavailable")
+
+    @app.exception_handler(SessionExpired)
+    async def expired(request: Request, exc: SessionExpired) -> JSONResponse:
+        return error("session_expired")
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid(request: Request, exc: RequestValidationError) -> JSONResponse:
+        return error("validation_error")
+
+    @app.exception_handler(HTTPException)
+    async def http_error(request: Request, exc: HTTPException) -> JSONResponse:
+        if exc.status_code == 404:
+            return error("not_found")
+        return JSONResponse(
+            {"error": {"code": "http_error", "message": "Запрос не выполнен."}},
+            exc.status_code,
+            exc.headers,
+        )

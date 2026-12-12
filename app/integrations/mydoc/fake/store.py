@@ -1,0 +1,95 @@
+"""Демо-МИС в памяти: две клиники из ТЗ, пока нет доступа к API MyDoc (Q-01, Q-02).
+
+Данные вымышлены (ТЗ стр. 1): Алия, терапевт Дана Омарова, клиники «Арай» и «Самал»,
+16 декабря «Арай» 10:30 и «Самал» 11:30 (дешевле), контрольный анализ 22 декабря 09:00.
+Используется в тестах и в локальной разработке (`MYDOC_USE_FAKE=true`).
+"""
+
+from dataclasses import dataclass, field
+from datetime import datetime
+from decimal import Decimal
+from zoneinfo import ZoneInfo
+
+from app.integrations.mydoc.models import Booking, Branch, Clinic, Doctor, Role, Service, Slot
+
+from .doctor import DOCTOR_FEATURES, DOCTOR_PHONE, demo_doctors
+from .patient import PATIENT_FEATURES, PATIENT_PHONE
+
+ALMATY = ZoneInfo("Asia/Almaty")
+YEAR = 2026
+
+
+def _at(month: int, day: int, hour: int, minute: int = 0) -> datetime:
+    return datetime(YEAR, month, day, hour, minute, tzinfo=ALMATY)
+
+
+def demo_clinics() -> list[Clinic]:
+    return [
+        Clinic(
+            "arai",
+            "Арай",
+            (Branch("arai-center", "arai", "Центральный филиал", "ул. Абая, 10"),),
+        ),
+        Clinic(
+            "samal",
+            "Самал",
+            (Branch("samal-main", "samal", "Филиал на Самале", "мкр. Самал-2, 5"),),
+        ),
+    ]
+
+
+def demo_services() -> list[Service]:
+    return [
+        Service("arai-therapist", "arai", "Приём терапевта", "терапевт", Decimal(12000), 30),
+        Service("samal-therapist", "samal", "Приём терапевта", "терапевт", Decimal(9000), 30),
+        Service("arai-lab", "arai", "Контрольный анализ крови", "анализ", Decimal(4500), 15),
+        Service("samal-lab", "samal", "Контрольный анализ крови", "анализ", Decimal(5200), 15),
+    ]
+
+
+def demo_slots() -> list[Slot]:
+    p = Decimal
+    return [
+        Slot("s-arai-1216-1030", "arai", "arai-center", "dana", "arai-therapist",
+             _at(12, 16, 10, 30), 30, p(12000)),
+        Slot("s-arai-1216-1500", "arai", "arai-center", "dana", "arai-therapist",
+             _at(12, 16, 15, 0), 30, p(12000)),
+        Slot("s-samal-1216-1130", "samal", "samal-main", "aidos", "samal-therapist",
+             _at(12, 16, 11, 30), 30, p(9000)),
+        Slot("s-arai-1219-1000", "arai", "arai-center", "dana", "arai-therapist",
+             _at(12, 19, 10, 0), 30, p(12000)),
+        Slot("s-arai-1222-0900", "arai", "arai-center", "lab-arai", "arai-lab",
+             _at(12, 22, 9, 0), 15, p(4500)),
+        Slot("s-samal-1222-1000", "samal", "samal-main", "lab-samal", "samal-lab",
+             _at(12, 22, 10, 0), 15, p(5200)),
+    ]  # fmt: skip
+
+
+@dataclass
+class DemoStore:
+    clinics: list[Clinic] = field(default_factory=demo_clinics)
+    services: list[Service] = field(default_factory=demo_services)
+    doctors: list[Doctor] = field(default_factory=demo_doctors)
+    slots: list[Slot] = field(default_factory=demo_slots)
+    bookings: list[Booking] = field(default_factory=list)
+    taken: set[str] = field(default_factory=set)
+    calls: list[str] = field(default_factory=list)
+
+    # Демо-пароли вымышлены. В реальном клиенте их проверяет только МИС.
+    accounts: dict[str, tuple[str, str]] = field(
+        default_factory=lambda: {
+            PATIENT_PHONE: ("aliya", "aliya-demo"),
+            DOCTOR_PHONE: ("dana", "dana-demo"),
+        },
+        repr=False,
+    )
+    grants: dict[str, dict[Role, dict[str, tuple[str, ...]]]] = field(
+        default_factory=lambda: {
+            "aliya": {"patient": {"arai-center": PATIENT_FEATURES, "samal-main": PATIENT_FEATURES}},
+            "dana": {
+                "patient": {"arai-center": PATIENT_FEATURES, "samal-main": PATIENT_FEATURES},
+                "doctor": {"arai-center": DOCTOR_FEATURES},
+            },
+        }
+    )
+    codes: dict[str, tuple[str, float, int]] = field(default_factory=dict, repr=False)

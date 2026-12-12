@@ -30,7 +30,8 @@
 - **Gateway** — этот репозиторий, Python 3.12+ / FastAPI: авторизация и проверка прав, клиент API MyDoc, идемпотентность, ИИ (Groq Whisper, LLM), уведомления Green API.
 - Клиент МИС — контракт `app/integrations/mydoc/client.py` (`MyDocClient`); пока нет API — `FakeMyDocClient` с данными ТЗ («Арай», «Самал», Дана Омарова). Настоящий клиент реализует тот же контракт.
 - Слои: `app/api` (роутеры) → `app/services` (сценарии) → `app/integrations/{mydoc,groq,green_api}`; `app/domain` — чистая логика без FastAPI/HTTP, покрыта unit-тестами; `app/ai` — ядро, перенесённое из Angime.
-- **Мобильное приложение** — стек ещё не выбран (Q-03 в `tasks.md`). Не начинать мобильный код до решения.
+- **Мобильное приложение** — React Native + Expo, TypeScript (решение Q-03), каталог `mobile/`. Типы API генерируются из `docs/api/openapi.yaml` (`openapi-typescript`), токены — `expo-secure-store`, сборки — EAS.
+- **Контракт API шлюза** — `docs/api/openapi.yaml` (Swagger UI: `/docs`). Меняется только через PR с ревью A; `tests/unit/test_openapi.py` сверяет реализованные маршруты с контрактом, `x-planned` — ещё не реализованы.
 
 ## Код Angime
 ИИ-ядро Angime уже перенесено в `app/ai/` и переделано под запись к врачу (таблица — `memory-bank/tasks.md` → «Сделано вне очереди»).
@@ -48,7 +49,8 @@ uv run pytest                            # тесты (без сети и клю
 uv run ruff check app tests && uv run ruff format app tests   # линтер и формат
 ```
 - Тесты ИИ пишутся на `ScriptedProvider` (`app/ai/providers/fake.py`) и `FakeMyDocClient` — без сети.
-- Новые команды (мобильная сборка, CI) — дописать сюда, как только появятся.
+- CI: `.github/workflows/ci.yml` — ruff + pytest на каждый push и PR.
+- Демо-учётки и запуск шлюза для телефона — `memory-bank/team-plan.md` → «Старт B и C». Команды `mobile/` — дописать сюда, когда B создаст проект.
 
 ## Git
 - Remote: `origin` = `git@github.com:Jekibakai/MedTech.git`, основная ветка `main`.

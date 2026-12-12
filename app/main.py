@@ -1,16 +1,40 @@
-"""Шлюз MyDoc (FastAPI). Пока только служебные маршруты; API кабинетов — этапы 2–5."""
+"""Шлюз MyDoc. Swagger UI показывает весь мобильный контракт, включая будущие методы."""
+
+from pathlib import Path
 
 from fastapi import FastAPI
+from fastapi.openapi.docs import get_swagger_ui_html
+from fastapi.responses import FileResponse, HTMLResponse
 
+from app.api.errors import install_handlers
+from app.api.routes import ai, auth, context, doctor, patient
 from app.core.config import get_settings
 from app.core.logging import configure_logging
+from app.integrations.mydoc.fake import FakeMyDocClient
+from app.services.auth import Sessions
 
 settings = get_settings()
 configure_logging(settings.log_level)
+contract = Path(__file__).resolve().parents[1] / "docs/api/openapi.yaml"
 
-app = FastAPI(title="MyDoc Gateway", version="0.1.0")
+app = FastAPI(title="MyDoc Gateway", version="0.1.0", docs_url=None)
+app.state.mydoc = FakeMyDocClient.with_visits() if settings.mydoc_use_fake else None
+app.state.sessions = Sessions()
+install_handlers(app)
+for router in (auth.router, context.router, patient.router, doctor.router, ai.router):
+    app.include_router(router, prefix="/api/v1")
 
 
-@app.get("/health")
+@app.get("/openapi.yaml", include_in_schema=False)
+async def openapi_yaml() -> FileResponse:
+    return FileResponse(contract, media_type="application/yaml")
+
+
+@app.get("/docs", include_in_schema=False)
+async def docs() -> HTMLResponse:
+    return get_swagger_ui_html(openapi_url="/openapi.yaml", title="MyDoc Gateway · API v0")
+
+
+@app.get("/health", summary="Состояние шлюза")
 async def health() -> dict[str, str]:
     return {"status": "ok", "mydoc": "fake" if settings.mydoc_use_fake else "api"}

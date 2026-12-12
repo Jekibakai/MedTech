@@ -14,13 +14,27 @@
 from datetime import date, time
 from typing import Protocol
 
-from app.integrations.mydoc.models import Booking, Clinic, Doctor, Service, Slot
+from app.integrations.mydoc.models import (
+    Access,
+    Booking,
+    Clinic,
+    ContextOverview,
+    Doctor,
+    RequestContext,
+    Role,
+    Service,
+    Slot,
+)
 
 
 class MyDocError(Exception):
     """Ошибка МИС. `code` — короткий код без внутренних деталей."""
 
     code = "mydoc_error"
+
+
+class InvalidCredentialsError(MyDocError):
+    code = "invalid_credentials"
 
 
 class NotFoundError(MyDocError):
@@ -42,6 +56,20 @@ class UnavailableError(MyDocError):
 
 
 class MyDocClient(Protocol):
+    async def authenticate(self, role: Role, phone: str, password: str) -> str:
+        """Вернуть идентификатор пользователя МИС."""
+        ...
+
+    async def request_doctor_code(self, phone: str) -> int:
+        """Срок действия кода в секундах."""
+        ...
+
+    async def verify_doctor_code(self, phone: str, code: str) -> str: ...
+
+    async def access(self, user_id: str) -> Access: ...
+
+    async def context_overview(self, context: RequestContext) -> ContextOverview: ...
+
     async def patient_clinics(self, patient_id: str) -> list[Clinic]:
         """Клиники, где у пациента есть записи или медданные, и клиники платформы,
         открытые для записи."""
@@ -79,3 +107,62 @@ class MyDocClient(Protocol):
         ...
 
     async def patient_bookings(self, patient_id: str) -> list[Booking]: ...
+
+    # Кабинет пациента (A2)
+    async def patient_home(self, ctx: RequestContext) -> dict: ...
+
+    async def patient_doctors(self, ctx: RequestContext, service_id: str) -> list[Doctor]: ...
+
+    async def patient_visits(self, ctx: RequestContext) -> list[Booking]: ...
+
+    async def patient_visit(self, ctx: RequestContext, visit_id: str) -> Booking: ...
+
+    async def cancel_visit(
+        self, ctx: RequestContext, visit_id: str, idempotency_key: str
+    ) -> Booking: ...
+
+    async def reschedule_visit(
+        self, ctx: RequestContext, visit_id: str, slot_id: str, idempotency_key: str
+    ) -> Booking: ...
+
+    async def patient_history(self, ctx: RequestContext) -> list[dict]: ...
+
+    async def patient_analyses(self, ctx: RequestContext) -> list[dict]: ...
+
+    async def patient_documents(self, ctx: RequestContext) -> list[dict]: ...
+
+    async def download_document(self, ctx: RequestContext, document_id: str) -> bytes: ...
+
+    async def patient_bonuses(self, ctx: RequestContext) -> dict: ...
+
+    async def patient_payments(self, ctx: RequestContext) -> list[dict]: ...
+
+    async def create_payment(
+        self, ctx: RequestContext, visit_id: str, idempotency_key: str
+    ) -> dict: ...
+
+    async def payment_status(self, ctx: RequestContext, idempotency_key: str) -> dict: ...
+
+    # Кабинет врача (A3)
+    async def doctor_schedule(self, ctx: RequestContext, day: date) -> list[dict]: ...
+
+    async def set_visit_status(self, ctx: RequestContext, visit_id: str, status: str) -> dict: ...
+
+    async def patient_chart(self, ctx: RequestContext, patient_id: str) -> dict: ...
+
+    async def protocol_templates(self, ctx: RequestContext) -> list[dict]: ...
+
+    async def get_protocol(self, ctx: RequestContext, visit_id: str) -> dict: ...
+
+    async def save_protocol(
+        self,
+        ctx: RequestContext,
+        visit_id: str,
+        template_id: str,
+        fields: dict[str, str],
+        idempotency_key: str,
+    ) -> dict: ...
+
+    async def publish_protocol(
+        self, ctx: RequestContext, visit_id: str, idempotency_key: str
+    ) -> dict: ...

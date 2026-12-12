@@ -1,0 +1,63 @@
+from typing import Annotated
+
+from fastapi import APIRouter
+from pydantic import BaseModel, Field, SecretStr
+
+from app.api.dependencies import BearerToken, MyDoc, SessionStore
+from app.services.auth import LoginResult, Tokens, login
+
+router = APIRouter(prefix="/auth", tags=["Вход"])
+
+
+class Phone(BaseModel):
+    phone: Annotated[str, Field(pattern=r"^\+[1-9][0-9]{7,14}$", examples=["+77000000001"])]
+
+
+class PasswordLogin(Phone):
+    password: SecretStr = Field(min_length=1, max_length=256)
+
+
+class VerifyCode(Phone):
+    code: str = Field(pattern="^[0-9]{6}$", repr=False)
+
+
+class CodeExpiry(BaseModel):
+    expires_in: int
+
+
+class Refresh(BaseModel):
+    refresh_token: SecretStr = Field(min_length=1)
+
+
+@router.post("/patient/login", summary="Вход пациента по номеру WhatsApp и паролю")
+async def patient_login(data: PasswordLogin, client: MyDoc, sessions: SessionStore) -> LoginResult:
+    user = await client.authenticate("patient", data.phone, data.password.get_secret_value())
+    return await login(client, sessions, user)
+
+
+@router.post("/doctor/login", summary="Вход врача по номеру WhatsApp и паролю")
+async def doctor_login(data: PasswordLogin, client: MyDoc, sessions: SessionStore) -> LoginResult:
+    user = await client.authenticate("doctor", data.phone, data.password.get_secret_value())
+    return await login(client, sessions, user)
+
+
+@router.post("/doctor/code/request", summary="Запросить код WhatsApp для врача")
+async def request_code(data: Phone, client: MyDoc) -> CodeExpiry:
+    """В демо код выводится в тестовую консоль. Новый код заменяет предыдущий."""
+    return CodeExpiry(expires_in=await client.request_doctor_code(data.phone))
+
+
+@router.post("/doctor/code/verify", summary="Войти по одноразовому коду врача")
+async def verify_code(data: VerifyCode, client: MyDoc, sessions: SessionStore) -> LoginResult:
+    user = await client.verify_doctor_code(data.phone, data.code)
+    return await login(client, sessions, user)
+
+
+@router.post("/refresh", summary="Обновить сессию и отозвать старую пару токенов")
+async def refresh(data: Refresh, sessions: SessionStore) -> Tokens:
+    return sessions.refresh(data.refresh_token.get_secret_value())
+
+
+@router.post("/logout", status_code=204, summary="Завершить сессию и отозвать оба токена")
+async def logout(token: BearerToken, sessions: SessionStore) -> None:
+    sessions.logout(token)

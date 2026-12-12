@@ -1,0 +1,63 @@
+"""Зависимости API. Выбор клиента проверяется заново в каждом HTTP-запросе."""
+
+from typing import Annotated
+
+from fastapi import Depends, Header, Request
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+
+from app.integrations.mydoc.client import AccessDeniedError, MyDocClient, UnavailableError
+from app.integrations.mydoc.models import Access, RequestContext, Role
+from app.services.auth import SessionExpired, Sessions, select_context
+
+
+def get_mydoc(request: Request) -> MyDocClient:
+    if request.app.state.mydoc is None:
+        raise UnavailableError
+    return request.app.state.mydoc
+
+
+def get_sessions(request: Request) -> Sessions:
+    return request.app.state.sessions
+
+
+def bearer_token(
+    credentials: Annotated[
+        HTTPAuthorizationCredentials | None, Depends(HTTPBearer(auto_error=False))
+    ],
+) -> str:
+    if not credentials:
+        raise SessionExpired
+    return credentials.credentials
+
+
+MyDoc = Annotated[MyDocClient, Depends(get_mydoc)]
+SessionStore = Annotated[Sessions, Depends(get_sessions)]
+BearerToken = Annotated[str, Depends(bearer_token)]
+
+
+async def get_access(token: BearerToken, sessions: SessionStore, client: MyDoc) -> Access:
+    return await client.access(sessions.user(token))
+
+
+CurrentAccess = Annotated[Access, Depends(get_access)]
+
+
+async def get_request_context(
+    access: CurrentAccess,
+    role: Annotated[Role, Header(alias="X-Role")],
+    clinic_id: Annotated[str, Header(alias="X-Clinic-Id", min_length=1)],
+    branch_id: Annotated[str, Header(alias="X-Branch-Id", min_length=1)],
+) -> RequestContext:
+    return select_context(access, role, clinic_id, branch_id)
+
+
+CurrentContext = Annotated[RequestContext, Depends(get_request_context)]
+
+
+def require_role(role: Role, feature: str | None = None):
+    async def check(ctx: CurrentContext) -> RequestContext:
+        if ctx.role != role or (feature is not None and feature not in ctx.features):
+            raise AccessDeniedError
+        return ctx
+
+    return check
