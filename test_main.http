@@ -1,0 +1,6 @@
+# Проверка шлюза из PyCharm (HTTP Client)
+
+GET http://127.0.0.1:8000/health
+Accept: application/json
+
+###
