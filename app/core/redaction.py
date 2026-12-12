@@ -41,6 +41,19 @@ SECRET_KEYS = frozenset(
         "transcript",
         "protocol_text",
         "audio",
+        "file",
+        "filename",
+        "file_name",
+        "body",
+        "content",
+        "phone",
+        "email",
+        "patient_name",
+        "patient_id",
+        "idempotency-key",
+        "idempotency_key",
+        "x-api-key",
+        "exception",
     }
 )
 _EMAIL = re.compile(r"(?<![\w.+-])([\w.+-])[\w.+-]*@([\w-]+(?:\.[\w-]+)+)")
@@ -48,7 +61,15 @@ _EMAIL = re.compile(r"(?<![\w.+-])([\w.+-])[\w.+-]*@([\w-]+(?:\.[\w-]+)+)")
 _PHONE = re.compile(r"(?<![\w+:./-])\+?\d(?:[ ()-]{0,2}\d){9,12}(?![\w:./-])")
 
 
+# Не пытаться определить конец пароля или заголовка в произвольном сообщении.
+_CREDENTIAL = re.compile(
+    r"""(?i)(?:\bbearer\s+|(?:authorization|cookie|password|token|secret|api[_-]key|"""
+    r"""idempotency[_-]key|otp|filename)["']?\s*[:=]\s*)[^\n]*"""
+)
+
+
 def mask_text(value: str) -> str:
+    value = _CREDENTIAL.sub(REDACTED, value)
     value = _EMAIL.sub(lambda m: f"{m.group(1)}***@{m.group(2)}", value)
     return _PHONE.sub(_mask_phone, value)
 
@@ -59,7 +80,9 @@ def _mask_phone(match: re.Match[str]) -> str:
 
 def _is_secret(key: str) -> bool:
     key = key.lower()
-    return key in SECRET_KEYS or key.endswith(("_password", "_secret", "_token"))
+    return key in SECRET_KEYS or key.endswith(
+        ("_password", "_secret", "_token", "_api_key", "_otp")
+    )
 
 
 def redact(value: Any, key: str = "") -> Any:
@@ -87,12 +110,13 @@ class RedactingFilter(logging.Filter):
     """Те же правила для стандартного `logging` (uvicorn, библиотеки)."""
 
     def filter(self, record: logging.LogRecord) -> bool:
+        if record.name == "uvicorn.access":
+            return False
+        if record.exc_info or record.exc_text:
+            # В тексте исключения могут быть тело запроса и данные валидации.
+            record.exc_text = REDACTED
         message = record.getMessage()
         masked = mask_text(message)
-        if record.exc_info and not record.exc_text:
-            record.exc_text = logging.Formatter().formatException(record.exc_info)
-        if record.exc_text:
-            record.exc_text = mask_text(record.exc_text)
         if masked != message:
             record.msg, record.args = masked, None
         return True

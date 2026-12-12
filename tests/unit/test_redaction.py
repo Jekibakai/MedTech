@@ -101,3 +101,25 @@ def test_iin_and_medical_fields_never_reach_the_log() -> None:
     assert mask_text("ИИН 900101300123") == "ИИН ***0123"
     masked = redact({"iin": "900101300123", "complaints": "болит голова", "clinic": "Арай"})
     assert masked == {"iin": REDACTED, "complaints": REDACTED, "clinic": "Арай"}
+
+
+def test_upload_and_auth_fields_are_private():
+    fields = dict.fromkeys(
+        [
+            "filename",
+            "file",
+            "body",
+            "patient_name",
+            "phone",
+            "mydoc_api_key",
+            "Idempotency-Key",
+            "exception",
+            "doctor_otp",
+        ],
+        "private",
+    )
+    assert set(redact(fields).values()) == {REDACTED}
+    for value in ["Bearer private", "token=private", "password: private", "api_key=private"]:
+        assert "private" not in mask_text(value)
+    record = logging.makeLogRecord({"name": "uvicorn.access", "msg": "GET /private"})
+    assert not RedactingFilter().filter(record)

@@ -11,6 +11,8 @@
 - слот перепроверяется прямо перед созданием записи (`SlotTakenError`).
 """
 
+from collections.abc import AsyncIterator
+from dataclasses import dataclass
 from datetime import date, time
 from typing import Protocol
 
@@ -69,6 +71,12 @@ class UnavailableError(MyDocError):
     """Ответ от MyDoc не получен: перед повтором — проверить статус операции."""
 
     code = "mydoc_unavailable"
+
+
+@dataclass(frozen=True, slots=True)
+class UploadResult:
+    document: dict
+    sha256: str
 
 
 class MyDocClient(Protocol):
@@ -164,6 +172,20 @@ class MyDocClient(Protocol):
     async def patient_documents(self, ctx: RequestContext) -> list[dict]: ...
 
     async def download_document(self, ctx: RequestContext, document_id: str) -> bytes: ...
+
+    async def upload_status(self, ctx: RequestContext, idempotency_key: str) -> UploadResult:
+        """Результат в исходном контексте. NotFoundError, только если записи нет."""
+        ...
+
+    async def upload_file(
+        self,
+        ctx: RequestContext,
+        idempotency_key: str,
+        media_type: str,
+        chunks: AsyncIterator[bytes],
+    ) -> UploadResult:
+        """МИС фиксирует файл и ключ атомарно после успешного завершения потока (Q-15)."""
+        ...
 
     async def patient_bonuses(self, ctx: RequestContext) -> dict: ...
 

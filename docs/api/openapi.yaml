@@ -4,7 +4,7 @@ info:
   version: v0
   description: |-
     Вход, контекст и оба кабинета работают на демо-МИС. Методы с x-planned предназначены для моков.
-    В примерах входа указаны вымышленные учётные данные. Для проверки кода замените 000000 значением из консоли.
+    В примерах входа указаны вымышленные учётные данные. Для демо входите по паролю.
     После входа используйте tokens.access_token как Bearer. Сроки указаны в секундах.
     При role_selection_required=true покажите выбор роли. Для единственной роли используйте её автоматически.
     Выберите клинику и филиал из access.roles[].clinics[].branches[]. Передавайте X-Role, X-Clinic-Id и X-Branch-Id
@@ -74,7 +74,7 @@ paths:
     post:
       tags: [Вход]
       summary: Запросить код WhatsApp для врача
-      description: В демо код выводится в тестовую консоль. Новый код заменяет предыдущий.
+      description: В демо код доступен только тестам, отправка отключена. Новый код заменяет предыдущий.
       operationId: request_code
       requestBody:
         content:
@@ -557,7 +557,7 @@ paths:
       description: |-
         Для медиа kind равен photo, video или ultrasound. По visit_id доступны материалы последнего
         подходящего приёма с опубликованным протоколом. Без связи visit_id равен null, используйте
-        список без фильтра. Файлы анализов имеют kind=study.
+        список без фильтра. Файлы анализов имеют kind=study. Файлы пациента имеют kind=upload.
       security:
       - HTTPBearer: []
       parameters:
@@ -601,6 +601,73 @@ paths:
           content:
             application/octet-stream:
               schema: {type: string, format: binary}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/patient/uploads:
+    post:
+      tags: [Пациент]
+      summary: Загрузить файл в МИС
+      operationId: uploadFile
+      description: |-
+        Один файл без multipart и Base64. PDF, JPG, PNG или HEIC до 10 МиБ (10485760 байт).
+        Формат определяется по байтам. Требуется documents в указанном филиале.
+        Документ сохраняется в выбранной клинике и филиале с kind=upload, visit_id=null.
+        Для анкеты и отчёта сохраните id. Другой файл требует нового ключа.
+        После обрыва проверьте uploadStatus с прежним ключом и контекстом.
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/IdempotencyKey'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: {type: string, format: binary}
+      responses:
+        '200':
+          description: Документ в МИС, включая повтор того же файла с тем же ключом
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Document'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '413':
+          description: Файл больше 10 МиБ (file_too_large)
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '415':
+          description: Пустой файл или неверный формат (unsupported_file_type)
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/patient/uploads/status:
+    get:
+      tags: [Пациент]
+      summary: Проверить результат загрузки по ключу в МИС
+      operationId: uploadStatus
+      description: Укажите исходный филиал. При 404 повторите POST с прежним файлом и ключом. При 503 повторите только GET.
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/IdempotencyKey'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      responses:
+        '200':
+          description: Файл сохранён
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Document'}
         '401': {$ref: '#/components/responses/Expired'}
         '403': {$ref: '#/components/responses/Denied'}
         '404': {$ref: '#/components/responses/NotFound'}
@@ -1147,7 +1214,7 @@ components:
             code:
               type: string
               enum: [mydoc_unavailable, slot_taken, access_denied, session_expired, invalid_credentials, not_found, validation_error,
-                http_error]
+                file_too_large, unsupported_file_type, http_error]
             message: {type: string}
             missing_fields:
               type: array

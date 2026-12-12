@@ -52,6 +52,29 @@ uv run ruff check app tests && uv run ruff format app tests   # линтер и 
 - CI: `.github/workflows/ci.yml` — ruff + pytest на каждый push и PR.
 - Демо-учётки и запуск шлюза для телефона — `memory-bank/team-plan.md` → «Старт B и C». Команды `mobile/` — дописать сюда, когда B создаст проект.
 
+### Локальное демо на телефонах
+При первом запуске создайте `.env` из примера и оставьте `MYDOC_USE_FAKE=true`. Используйте только вымышленные данные. В режиме `false` до реализации A5 запросы к МИС дают 503, хотя сам шлюз жив. В образ попадают только код, зависимости и контракт.
+
+```bash
+docker build -t mydoc-gateway:local .
+docker run --rm --env-file .env -p 127.0.0.1:8000:8000 mydoc-gateway:local
+# Во втором терминале
+curl -fsS http://127.0.0.1:8000/health
+```
+
+Для HTTPS в локальной сети задайте `GATEWAY_DOMAIN` в `.env` равным LAN IP компьютера без схемы и порта. Нужны свободные 80/443. Остановите отдельный docker run перед запуском Compose, чтобы использовать одну демо-МИС.
+```bash
+docker compose up -d --build
+docker compose ps
+docker compose cp https:/data/caddy/pki/authorities/local/root.crt /tmp/mydoc-demo.crt
+# Подставьте свой IP
+curl --cacert /tmp/mydoc-demo.crt https://192.168.1.10/health
+docker compose down   # после показа
+```
+Телефону передайте `https://<LAN-IP>` и настройте доверие к тестовому корневому сертификату на устройствах демо (см. «Старт B и C»). Caddy принимает HTTPS, порт шлюза в Compose наружу закрыт. Один экземпляр и один воркер без reload. После рестарта теряются сессии, файлы и ключи операций демо-МИС. До масштабирования нужны общие сессии и внешний клиент МИС. CORS выключен, для веб-панели укажите только её HTTPS origin в `PANEL_ORIGIN`. Доступ по паролю, коды врача в логи не выводятся.
+
+Хостинг отложен. После отдельного разрешения для сервера с Docker используйте те же команды Compose с DNS-именем в `GATEWAY_DOMAIN`, публичными 80/443 и отдельным серверным `.env` (права 600). Caddy получит публичный сертификат, шаг с локальным корнем пропустите. Проверьте `https://<домен>/health`, передайте B `https://<домен>`.
+
 ## Git
 - Remote: `origin` = `git@github.com:Jekibakai/MedTech.git`, основная ветка `main`.
 - Коммитить и пушить — только по просьбе владельца. Не коммитить `.env`, ключи, `.venv/`, `.idea/`.

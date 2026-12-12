@@ -4,7 +4,7 @@ from decimal import Decimal
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import SecretStr
+from pydantic import HttpUrl, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Цена за 1 млн токенов, USD (C-02 §8 Angime). Неизвестная модель — расход только в токенах.
@@ -22,6 +22,26 @@ class Settings(BaseSettings):
 
     environment: str = "local"
     log_level: str = "INFO"
+
+    panel_origin: str = ""
+
+    @field_validator("panel_origin")
+    @classmethod
+    def https_origin(cls, value: str) -> str:
+        if not value:
+            return ""
+        url = HttpUrl(value)
+        if (
+            url.scheme != "https"
+            or url.username
+            or url.password
+            or "*" in value
+            or url.path != "/"
+            or url.query is not None
+            or url.fragment is not None
+        ):
+            raise ValueError("PANEL_ORIGIN must be a single HTTPS origin")
+        return str(url).rstrip("/")
 
     # --- МИС MyDoc (Q-01, Q-02: документация и тестовый контур ещё не получены) ---
     mydoc_base_url: str = ""

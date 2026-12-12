@@ -4,7 +4,7 @@
 Готовы контракт v0, серверная часть 2.1–2.5 на демо-МИС, каркас кабинетов и конфигурация CI. Следующий этап A2/A3 — маршруты кабинетов. Методы чата реализует поток C.
 
 - Запуск из корня проекта — `uv run uvicorn main:app --reload`. На `/docs` Swagger UI читает полный `/openapi.yaml`. Файл для мобильных моков — `docs/api/openapi.yaml`. Операции с `x-planned: true` пока существуют только в контракте. По `/openapi.json` FastAPI отдаёт схему работающих маршрутов.
-- Вымышленные учётки для `MYDOC_USE_FAKE=true` — Алия `+77000000001` / `aliya-demo` и Дана `+77000000002` / `dana-demo`. Для входа врача по коду используйте `/api/v1/auth/doctor/code/request` и `/api/v1/auth/doctor/code/verify`. Код из консоли действует 180 секунд, максимум пять попыток. WhatsApp не подключён.
+- Вымышленные учётки для `MYDOC_USE_FAKE=true` — Алия `+77000000001` / `aliya-demo` и Дана `+77000000002` / `dana-demo`. Для входа врача по коду используйте `/api/v1/auth/doctor/code/request` и `/api/v1/auth/doctor/code/verify`. Код доступен только в тестах. Он действует 180 секунд, максимум пять попыток. WhatsApp не подключён.
 - Клиент получает `tokens`, `access.roles[].clinics[].branches[].features` и `role_selection_required`. Дана выбирает между пациентом и врачом. Алия входит как пациент. Список прав обновляется через `GET /api/v1/context` с `Authorization: Bearer <access_token>`.
 - На `GET /api/v1/context/current` и в кабинетах передавайте также `X-Role`, `X-Clinic-Id`, `X-Branch-Id`. Для Алии сравните `patient / arai / arai-center` и `patient / samal / samal-main`. Услуги и визиты различаются. У Даны `doctor / samal / samal-main` даёт 403 `access_denied`. Для новых методов используйте `CurrentContext` и `require_role(role, feature)` из `app/api/dependencies.py`.
 - Сессии в памяти одного процесса до перезапуска. Access действует 15 минут, refresh — 7 дней. Обновление заменяет оба токена. При отключённой демо-МИС вызовы МИС получают 503 `mydoc_unavailable` до реализации настоящего клиента.
@@ -52,6 +52,13 @@ A4 · 2026-12-12. Ветка `a/clinics`. Сверка шагов 1–5 на о�
 - Скачивание документа отдаёт имя файла: `Content-Disposition: attachment; filename="<id>.txt"; filename*=UTF-8''<название> <дата>.txt`.
 - Открыто для заказчика: Q-17 (правка опубликованного протокола), Q-18 (бонусы — счёт клиники или филиала в реальной МИС).
 - Тесты: `tests/unit/test_clinics.py::test_patient_data_spans_branches_booking_stays_in_branch`, `::test_download_has_file_name`.
+
+### Поток A — файлы и сервер
+2026-12-12 · `a/uploads-deploy`. Шлюз и 3.12 готовы локально на демо-МИС. По O-2 хостинг и выкладка отложены. Команды — CLAUDE.md, для телефона и экрана B — team-plan.md → «Старт B и C».
+- Один контейнер шлюза и один воркер. Сессии, ключи и файлы демо живут до перезапуска. Вход на телефоне по паролю. Caddy отвечает за HTTPS, CORS выключен без `PANEL_ORIGIN`. `/health` отражает режим и доступность шлюза. До A5 режим `MYDOC_USE_FAKE=false` возвращает 503 при обращении к МИС.
+- Пациент с правом `documents` отправляет в `POST /api/v1/patient/uploads` один файл до 10 МиБ (PDF/JPG/PNG/HEIC) как `application/octet-stream` с `Idempotency-Key`. При обрыве — `GET /api/v1/patient/uploads/status` с исходным ключом и контекстом. Повтор POST только после 404. Для имитации потерянного ответа — `MYDOC_FAKE_FAULTS={"upload_file":"lost_response"}`.
+- Для 6.4/6.6 используйте `Document.id`. В обоих кабинетах `kind=upload`, `visit_id=null`. Пациент видит документы клиники из разрешённых филиалов, врач — по праву на карту в филиале загрузки. Сами анкеты и отчёты как сценарии ещё открыты. Q-13 и Q-15 не решены.
+- Локально проверены оба режима, TLS с проверкой сертификата, загрузка по частям, статус и скачивание врачом. Ruff и 202 теста прошли. Физические устройства и настоящий API ещё не проверены.
 
 ## Старт потоков B и C · 2026-12-12
 - Стек мобильного решён (Q-03): React Native + Expo, TypeScript, `mobile/`. B начинает с B1 (1.3–1.4), затем B2 (UI 2.1–2.7).

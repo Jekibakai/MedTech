@@ -1,0 +1,22 @@
+services:
+  gateway:
+    build: .
+    env_file: .env
+    restart: unless-stopped
+    read_only: true
+  https:
+    image: caddy:2-alpine
+    environment:
+      GATEWAY_DOMAIN: ${GATEWAY_DOMAIN:?Set GATEWAY_DOMAIN in .env}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+    depends_on:
+      gateway:
+        condition: service_healthy
+    restart: unless-stopped
+volumes:
+  certificates:

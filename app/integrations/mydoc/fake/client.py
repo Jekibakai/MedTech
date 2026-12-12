@@ -1,6 +1,7 @@
 """Демо-клиент. Один экземпляр на приложение, отдельный экземпляр на тест."""
 
 import secrets
+from collections.abc import AsyncIterator
 from dataclasses import replace
 from datetime import date, datetime, time
 from functools import wraps
@@ -13,6 +14,7 @@ from app.integrations.mydoc.client import (
     NotFoundError,
     SlotTakenError,
     UnavailableError,
+    UploadResult,
 )
 from app.integrations.mydoc.models import (
     Access,
@@ -32,7 +34,7 @@ from app.integrations.mydoc.models import (
     VisitSummary,
 )
 
-from . import finance, patient
+from . import finance, patient, uploads
 from .doctor import DoctorCabinet, templates
 from .patient import DEMO_VISITS
 from .store import ALMATY, DemoStore
@@ -96,7 +98,6 @@ class FakeMyDocClient(DemoStore):
             return CODE_TTL
         code = f"{secrets.randbelow(1000000):06d}"
         self.codes[phone] = (code, monotonic() + CODE_TTL, 5)
-        print(f"[FakeMyDoc] OTP {code}", flush=True)
         return CODE_TTL
 
     @mis_call
@@ -400,6 +401,20 @@ class FakeMyDocClient(DemoStore):
             patient.check_access(self, ctx, "documents")
             return patient.download(self, ctx, document_id)
         raise NotImplementedError
+
+    @mis_call
+    async def upload_status(self, ctx: RequestContext, idempotency_key: str) -> UploadResult:
+        return uploads.status(self, ctx, idempotency_key)
+
+    @mis_call
+    async def upload_file(
+        self,
+        ctx: RequestContext,
+        idempotency_key: str,
+        media_type: str,
+        chunks: AsyncIterator[bytes],
+    ) -> UploadResult:
+        return await uploads.save(self, ctx, idempotency_key, media_type, chunks)
 
     @mis_call
     async def patient_bonuses(self, ctx: RequestContext) -> dict:

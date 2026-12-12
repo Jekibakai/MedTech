@@ -177,6 +177,8 @@ async def download(ctx: DocumentsContext, client: MyDoc, document_id: str) -> Re
 def attachment(doc: Document, document_id: str) -> str:
     """Имя файла для телефона: кириллица — в filename* (RFC 6266), латиница — запасное имя."""
     extension = mimetypes.guess_extension(doc.media_type) or ""
+    if doc.media_type == "image/heic":
+        extension = ".heic"  # В slim-образе может не быть системного mime.types.
     fallback = re.sub(r"[^A-Za-z0-9._-]", "_", document_id) + extension
     name = f"{doc.name} {doc.date.isoformat()}{extension}"
     return f"attachment; filename=\"{fallback}\"; filename*=UTF-8''{quote(name)}"

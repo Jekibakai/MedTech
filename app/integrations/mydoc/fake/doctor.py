@@ -269,6 +269,14 @@ class DoctorCabinet:
                     "document_ids": ids,
                 }
             )
+        for item in self.store.uploads.values():
+            doc = item.result.document
+            if (
+                item.patient_id == patient_id
+                and doc["clinic_id"] == self.ctx.clinic_id
+                and doc["branch_id"] == self.ctx.branch_id
+            ):
+                documents.append(doc)
         return {
             "patient_id": patient_id,
             "name": PATIENT_NAMES.get(patient_id, "Пациент"),
@@ -284,6 +292,8 @@ class DoctorCabinet:
         doc = next((d for d in chart["documents"] if d["id"] == document_id), None)
         if not doc:
             raise NotFoundError
+        if doc["kind"] == "upload":
+            return doc, self.store.uploads[document_id].body
         if doc["kind"] == "study":
             body = STUDIES[doc["visit_id"]][1]
         else:

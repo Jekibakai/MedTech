@@ -413,6 +413,15 @@ def documents(store: "DemoStore", ctx: RequestContext) -> Iterator[tuple[dict, s
             doc = document(booking, doc_id, "study", study.name)
             yield {**doc, "date": study.date}, study.result
     yield from media_documents(store, ctx)
+    grants = store.grants.get(ctx.user_id, {}).get("patient", {})
+    for item in store.uploads.values():
+        doc = item.result.document
+        if (
+            item.patient_id == ctx.user_id
+            and doc["clinic_id"] == ctx.clinic_id
+            and "documents" in grants.get(doc["branch_id"], ())
+        ):
+            yield doc, item.body
 
 
 def protocol_document(booking: Booking, protocol: dict) -> dict:
@@ -445,6 +454,8 @@ def download(store: "DemoStore", ctx: RequestContext, document_id: str) -> bytes
             branch = next(b for b in clinic.branches if b.id == doc["branch_id"])
             header = f"{doc['name']}\n{clinic.name}, {branch.name}, {doc['date']}"
             return f"{header}\n{body}\n".encode()
+    if document_id in store.uploads:
+        raise AccessDeniedError
     if document_id in store.media:
         media = store.media[document_id]
         if media.patient_id != ctx.user_id or not in_clinic(store, ctx, media, "documents"):

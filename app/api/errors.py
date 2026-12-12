@@ -9,6 +9,8 @@ from app.integrations.mydoc.client import MyDocError
 from app.services.auth import SessionExpired
 
 ERRORS = {
+    "file_too_large": (413, "Размер файла превышает 10 МиБ."),
+    "unsupported_file_type": (415, "Выберите файл PDF, JPG, PNG или HEIC."),
     "mydoc_unavailable": (503, "Ответ от MyDoc не получен."),
     "slot_taken": (409, "Время уже занято. Выберите другой вариант."),
     "access_denied": (403, "Нет доступа к выбранному контексту или действию."),
