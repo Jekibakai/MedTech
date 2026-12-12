@@ -128,3 +128,9 @@ class ContextOverview:
     context: RequestContext
     services: list[Service]
     visits: list[VisitSummary]
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class SignatureImages:
+    signature: bytes
+    stamp: bytes
