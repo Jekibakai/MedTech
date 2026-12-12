@@ -58,7 +58,8 @@ def test_patient_login_switch_clinics(api):
         clinic_id = choice["X-Clinic-Id"]
         assert data["context"]["clinic_id"] == clinic_id
         assert {s["clinic_id"] for s in data["services"]} == {clinic_id}
-        assert {v["slot"]["branch_id"] for v in data["visits"]} == {choice["X-Branch-Id"]}
+        # Визиты пациента — по клинике, из всех её филиалов с доступом.
+        assert {v["slot"]["clinic_id"] for v in data["visits"]} == {clinic_id}
     assert_error(
         api.get("context/current", headers={**ARAI, "X-Branch-Id": "samal-main"}),
         403,

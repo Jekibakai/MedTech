@@ -36,12 +36,18 @@ def without_metadata(node):
 def test_live_operations_match_contract():
     spec = yaml.safe_load(CONTRACT.read_text())
     runtime = app.openapi()
+    assert {(path, method) for path, methods in runtime["paths"].items() for method in methods} == {
+        (path, method)
+        for path, methods in spec["paths"].items()
+        for method, operation in methods.items()
+        if not operation.get("x-planned")
+    }
     for path, methods in spec["paths"].items():
         for method, operation in methods.items():
             if operation.get("x-planned"):
                 continue
             live = runtime["paths"][path][method]
-            for key in ("security", "requestBody"):
+            for key in ("operationId", "security", "requestBody"):
                 assert without_metadata(operation.get(key)) == without_metadata(live.get(key))
             params = [
                 spec["components"]["parameters"][p["$ref"].split("/")[-1]]

@@ -45,6 +45,16 @@ class AccessDeniedError(MyDocError):
     code = "access_denied"
 
 
+class MyDocValidationError(MyDocError):
+    code = "validation_error"
+
+
+class ProtocolValidationError(MyDocValidationError):
+    def __init__(self, missing_fields: list[str] | None = None):
+        self.missing_fields = missing_fields or []
+        super().__init__()
+
+
 class SlotTakenError(MyDocError):
     code = "slot_taken"
 
@@ -109,6 +119,12 @@ class MyDocClient(Protocol):
     async def patient_bookings(self, patient_id: str) -> list[Booking]: ...
 
     # Кабинет пациента (A2)
+    async def patient_services(self, ctx: RequestContext, query: str) -> list[Service]: ...
+
+    async def patient_slot(self, ctx: RequestContext, slot_id: str) -> Slot:
+        """Условия слота, включая занятый, для проверки филиала и поиска замены."""
+        ...
+
     async def patient_home(self, ctx: RequestContext) -> dict: ...
 
     async def patient_doctors(self, ctx: RequestContext, service_id: str) -> list[Doctor]: ...
@@ -141,9 +157,17 @@ class MyDocClient(Protocol):
         self, ctx: RequestContext, visit_id: str, idempotency_key: str
     ) -> dict: ...
 
-    async def payment_status(self, ctx: RequestContext, idempotency_key: str) -> dict: ...
+    async def payment_status(self, ctx: RequestContext, idempotency_key: str) -> dict:
+        """NotFoundError только при отсутствии платежа. Нет ответа — UnavailableError."""
+        ...
 
     # Кабинет врача (A3)
+    async def find_protocol_operation(
+        self, ctx: RequestContext, visit_id: str, action: str, idempotency_key: str
+    ) -> dict | None:
+        """Результат сохранения или публикации по ключу после потери ответа."""
+        ...
+
     async def doctor_schedule(self, ctx: RequestContext, day: date) -> list[dict]: ...
 
     async def set_visit_status(self, ctx: RequestContext, visit_id: str, status: str) -> dict: ...

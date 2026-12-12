@@ -1,5 +1,151 @@
-from fastapi import APIRouter, Depends
+import mimetypes
+import re
+from datetime import date
+from typing import Annotated
+from urllib.parse import quote
 
-from app.api.dependencies import require_role
+from fastapi import APIRouter, Depends, Query, Response
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, TypeAdapter
 
-router = APIRouter(prefix="/patient", dependencies=[Depends(require_role("patient"))])
+from app.api.dependencies import IdempotencyKey, MyDoc, require_role
+from app.api.errors import ERRORS, error
+from app.integrations.mydoc.models import Doctor, RequestContext, Service, Slot
+from app.services.patient import BookingPreview, Document, Entry, Home, PatientService, Visit
+
+router = APIRouter(prefix="/patient", tags=["Пациент"])
+
+BookingContext = Annotated[RequestContext, Depends(require_role("patient", "booking"))]
+VisitsContext = Annotated[RequestContext, Depends(require_role("patient", "visits"))]
+HistoryContext = Annotated[RequestContext, Depends(require_role("patient", "history"))]
+DocumentsContext = Annotated[RequestContext, Depends(require_role("patient", "documents"))]
+
+
+class SlotChoice(BaseModel):
+    slot_id: str
+
+
+def slot_taken(slots: list[Slot]) -> JSONResponse:
+    status, message = ERRORS["slot_taken"]
+    alternatives = TypeAdapter(list[Slot]).dump_python(slots, mode="json")
+    return JSONResponse(
+        {"error": {"code": "slot_taken", "message": message, "alternatives": alternatives}},
+        status_code=status,
+    )
+
+
+@router.get("/home", operation_id="patientHome")
+async def home(ctx: VisitsContext, client: MyDoc) -> Home:
+    return await PatientService(client, ctx).home()
+
+
+@router.get("/services", operation_id="services")
+async def services(ctx: BookingContext, client: MyDoc, q: str = "") -> list[Service]:
+    return await client.patient_services(ctx, q)
+
+
+@router.get("/doctors", operation_id="doctors")
+async def doctors(ctx: BookingContext, client: MyDoc, service_id: str) -> list[Doctor]:
+    return await client.patient_doctors(ctx, service_id)
+
+
+@router.get("/dates", operation_id="availableDates", response_model=list[date])
+async def dates(
+    ctx: BookingContext,
+    client: MyDoc,
+    service_id: str,
+    doctor_id: str,
+    date_from: date,
+    date_to: date,
+) -> list[date] | JSONResponse:
+    if date_to < date_from:
+        return error("validation_error")
+    slots = await PatientService(client, ctx).slots(service_id, doctor_id, date_from, date_to)
+    return sorted({s.start.date() for s in slots})
+
+
+@router.get("/slots", operation_id="availableSlots")
+async def available_slots(
+    ctx: BookingContext,
+    client: MyDoc,
+    service_id: str,
+    doctor_id: str,
+    day: Annotated[date, Query(alias="date")],
+) -> list[Slot]:
+    return await PatientService(client, ctx).slots(service_id, doctor_id, day, day)
+
+
+@router.get("/slots/{slot_id}", operation_id="previewSlot", response_model=BookingPreview)
+async def preview(
+    ctx: BookingContext, client: MyDoc, slot_id: str
+) -> BookingPreview | JSONResponse:
+    result = await PatientService(client, ctx).preview(slot_id)
+    return slot_taken(result) if isinstance(result, list) else result
+
+
+@router.post("/bookings/confirm", operation_id="confirmBooking", response_model=Visit)
+async def confirm(
+    ctx: BookingContext, client: MyDoc, data: SlotChoice, key: IdempotencyKey
+) -> Visit | JSONResponse:
+    result = await PatientService(client, ctx).confirm(data.slot_id, key)
+    return slot_taken(result) if isinstance(result, list) else result
+
+
+@router.get("/bookings/status", operation_id="bookingStatus", response_model=Visit)
+async def booking_status(ctx: BookingContext, client: MyDoc, key: IdempotencyKey) -> Visit:
+    return await PatientService(client, ctx).status(key)
+
+
+@router.get("/visits", operation_id="visits")
+async def visits(ctx: VisitsContext, client: MyDoc, status: str | None = None) -> list[Visit]:
+    return await PatientService(client, ctx).visits(status)
+
+
+@router.get("/visits/{visit_id}", operation_id="visit")
+async def visit(ctx: VisitsContext, client: MyDoc, visit_id: str) -> Visit:
+    return await PatientService(client, ctx).visit(await client.patient_visit(ctx, visit_id))
+
+
+@router.get("/history", operation_id="history")
+async def history(ctx: HistoryContext, client: MyDoc, visit_id: str | None = None) -> list[Entry]:
+    return await PatientService(client, ctx).history(visit_id)
+
+
+@router.get("/documents", operation_id="documents")
+async def documents(
+    ctx: DocumentsContext, client: MyDoc, visit_id: str | None = None
+) -> list[Document]:
+    return await PatientService(client, ctx).documents(visit_id)
+
+
+@router.get(
+    "/documents/{document_id}/download",
+    operation_id="downloadDocument",
+    response_class=Response,
+    responses={
+        200: {
+            "content": {
+                "application/octet-stream": {"schema": {"type": "string", "format": "binary"}}
+            }
+        }
+    },
+)
+async def download(ctx: DocumentsContext, client: MyDoc, document_id: str) -> Response:
+    content = await client.download_document(ctx, document_id)
+    docs = await PatientService(client, ctx).documents(None)
+    doc = next((d for d in docs if d.id == document_id), None)
+    return Response(
+        content,
+        media_type="application/octet-stream",
+        headers={"Content-Disposition": attachment(doc, document_id), "Cache-Control": "no-store"},
+    )
+
+
+def attachment(doc: Document | None, document_id: str) -> str:
+    """Имя файла для телефона: кириллица — в filename* (RFC 6266), латиница — запасное имя."""
+    extension = (mimetypes.guess_extension(doc.media_type) if doc else None) or ""
+    fallback = re.sub(r"[^A-Za-z0-9._-]", "_", document_id) + extension
+    if doc is None:
+        return f'attachment; filename="{fallback}"'
+    name = f"{doc.name} {doc.date.isoformat()}{extension}"
+    return f"attachment; filename=\"{fallback}\"; filename*=UTF-8''{quote(name)}"

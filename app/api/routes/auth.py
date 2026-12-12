@@ -29,35 +29,52 @@ class Refresh(BaseModel):
     refresh_token: SecretStr = Field(min_length=1)
 
 
-@router.post("/patient/login", summary="Вход пациента по номеру WhatsApp и паролю")
+@router.post(
+    "/patient/login",
+    operation_id="patient_login",
+    summary="Вход пациента по номеру WhatsApp и паролю",
+)
 async def patient_login(data: PasswordLogin, client: MyDoc, sessions: SessionStore) -> LoginResult:
     user = await client.authenticate("patient", data.phone, data.password.get_secret_value())
     return await login(client, sessions, user)
 
 
-@router.post("/doctor/login", summary="Вход врача по номеру WhatsApp и паролю")
+@router.post(
+    "/doctor/login", operation_id="doctor_login", summary="Вход врача по номеру WhatsApp и паролю"
+)
 async def doctor_login(data: PasswordLogin, client: MyDoc, sessions: SessionStore) -> LoginResult:
     user = await client.authenticate("doctor", data.phone, data.password.get_secret_value())
     return await login(client, sessions, user)
 
 
-@router.post("/doctor/code/request", summary="Запросить код WhatsApp для врача")
+@router.post(
+    "/doctor/code/request", operation_id="request_code", summary="Запросить код WhatsApp для врача"
+)
 async def request_code(data: Phone, client: MyDoc) -> CodeExpiry:
     """В демо код выводится в тестовую консоль. Новый код заменяет предыдущий."""
     return CodeExpiry(expires_in=await client.request_doctor_code(data.phone))
 
 
-@router.post("/doctor/code/verify", summary="Войти по одноразовому коду врача")
+@router.post(
+    "/doctor/code/verify", operation_id="verify_code", summary="Войти по одноразовому коду врача"
+)
 async def verify_code(data: VerifyCode, client: MyDoc, sessions: SessionStore) -> LoginResult:
     user = await client.verify_doctor_code(data.phone, data.code)
     return await login(client, sessions, user)
 
 
-@router.post("/refresh", summary="Обновить сессию и отозвать старую пару токенов")
+@router.post(
+    "/refresh", operation_id="refresh", summary="Обновить сессию и отозвать старую пару токенов"
+)
 async def refresh(data: Refresh, sessions: SessionStore) -> Tokens:
     return sessions.refresh(data.refresh_token.get_secret_value())
 
 
-@router.post("/logout", status_code=204, summary="Завершить сессию и отозвать оба токена")
+@router.post(
+    "/logout",
+    status_code=204,
+    operation_id="logout",
+    summary="Завершить сессию и отозвать оба токена",
+)
 async def logout(token: BearerToken, sessions: SessionStore) -> None:
     sessions.logout(token)

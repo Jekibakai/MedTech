@@ -7,7 +7,7 @@ from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.responses import FileResponse, HTMLResponse
 
 from app.api.errors import install_handlers
-from app.api.routes import ai, auth, context, doctor, patient
+from app.api.routes import ai, auth, bonuses, context, doctor, patient, payments
 from app.core.config import get_settings
 from app.core.logging import configure_logging
 from app.integrations.mydoc.fake import FakeMyDocClient
@@ -19,9 +19,19 @@ contract = Path(__file__).resolve().parents[1] / "docs/api/openapi.yaml"
 
 app = FastAPI(title="MyDoc Gateway", version="0.1.0", docs_url=None)
 app.state.mydoc = FakeMyDocClient.with_visits() if settings.mydoc_use_fake else None
+if settings.mydoc_use_fake:
+    app.state.mydoc.faults.update(settings.mydoc_fake_faults)
 app.state.sessions = Sessions()
 install_handlers(app)
-for router in (auth.router, context.router, patient.router, doctor.router, ai.router):
+for router in (
+    auth.router,
+    context.router,
+    patient.router,
+    bonuses.router,
+    payments.router,
+    doctor.router,
+    ai.router,
+):
     app.include_router(router, prefix="/api/v1")
 
 

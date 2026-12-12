@@ -3,13 +3,16 @@
 import secrets
 from dataclasses import replace
 from datetime import date, datetime, time
+from functools import wraps
 from time import monotonic
 
 from app.integrations.mydoc.client import (
     AccessDeniedError,
     InvalidCredentialsError,
+    MyDocValidationError,
     NotFoundError,
     SlotTakenError,
+    UnavailableError,
 )
 from app.integrations.mydoc.models import (
     Access,
@@ -27,10 +30,32 @@ from app.integrations.mydoc.models import (
     VisitSummary,
 )
 
+from . import finance, patient
+from .doctor import DoctorCabinet, templates
 from .patient import DEMO_VISITS
 from .store import ALMATY, DemoStore
 
 CODE_TTL = 180
+
+
+def mis_call(method):
+    """Точки обрыва до вызова и после изменения в МИС. В журнале только имя метода."""
+
+    @wraps(method)
+    async def call(self, *args, **kwargs):
+        name = method.__name__
+        self.calls.append(name)
+        fault = self.faults.get(name, self.faults.get("*"))
+        if fault == "failure":
+            raise UnavailableError from ConnectionError()
+        if fault == "timeout":
+            raise UnavailableError from TimeoutError()
+        result = await method(self, *args, **kwargs)
+        if fault == "lost_response":
+            raise UnavailableError from TimeoutError()
+        return result
+
+    return call
 
 
 class FakeMyDocClient(DemoStore):
@@ -43,6 +68,8 @@ class FakeMyDocClient(DemoStore):
             client.bookings.append(
                 Booking(f"visit-{slot_id}", slot, patient_id, "confirmed", slot_id)
             )
+        patient.seed_history(client)
+        finance.seed(client)
         return client
 
     def _account(self, role: Role, phone: str) -> tuple[str, str]:
@@ -51,12 +78,14 @@ class FakeMyDocClient(DemoStore):
             raise InvalidCredentialsError
         return account
 
+    @mis_call
     async def authenticate(self, role: Role, phone: str, password: str) -> str:
         user_id, expected = self._account(role, phone)
         if not secrets.compare_digest(password.encode(), expected.encode()):
             raise InvalidCredentialsError
         return user_id
 
+    @mis_call
     async def request_doctor_code(self, phone: str) -> int:
         # Одинаковый ответ для всех номеров, даже если врача нет в МИС.
         try:
@@ -68,6 +97,7 @@ class FakeMyDocClient(DemoStore):
         print(f"[FakeMyDoc] OTP {code}", flush=True)
         return CODE_TTL
 
+    @mis_call
     async def verify_doctor_code(self, phone: str, code: str) -> str:
         user_id, _ = self._account("doctor", phone)
         challenge = self.codes.pop(phone, None)
@@ -82,8 +112,8 @@ class FakeMyDocClient(DemoStore):
             raise InvalidCredentialsError
         return user_id
 
+    @mis_call
     async def access(self, user_id: str) -> Access:
-        self.calls.append("access")
         roles = []
         for role, grants in self.grants.get(user_id, {}).items():
             clinics = []
@@ -101,6 +131,7 @@ class FakeMyDocClient(DemoStore):
             raise AccessDeniedError
         return Access(user_id, tuple(roles))
 
+    @mis_call
     async def context_overview(self, context: RequestContext) -> ContextOverview:
         services = []
         visits = []
@@ -108,18 +139,25 @@ class FakeMyDocClient(DemoStore):
             services = await self.search_services(context.clinic_id, "")
         for booking in self.bookings:
             slot = booking.slot
-            if slot.clinic_id != context.clinic_id or slot.branch_id != context.branch_id:
-                continue
             if context.role == "patient":
-                if "visits" not in context.features or booking.patient_id != context.user_id:
+                # Визиты пациента — по клинике, расписание врача — по филиалу.
+                if (
+                    "visits" not in context.features
+                    or booking.patient_id != context.user_id
+                    or not patient.in_clinic(self, context, slot, "visits")
+                ):
                     continue
-            elif "schedule" not in context.features or slot.doctor_id != context.user_id:
+            elif (
+                "schedule" not in context.features
+                or slot.doctor_id != context.user_id
+                or not patient.in_branch(context, slot)
+            ):
                 continue
             visits.append(VisitSummary(booking.id, slot, booking.status))
         return ContextOverview(context, services, visits)
 
+    @mis_call
     async def patient_clinics(self, patient_id: str) -> list[Clinic]:
-        self.calls.append("patient_clinics")
         grants = self.grants.get(patient_id, {}).get("patient", {})
         clinics = []
         for clinic in self.clinics:
@@ -132,8 +170,8 @@ class FakeMyDocClient(DemoStore):
         grants = self.grants.get(patient_id, {}).get("patient", {})
         return feature in grants.get(slot.branch_id, ())
 
+    @mis_call
     async def search_services(self, clinic_id: str | None, query: str) -> list[Service]:
-        self.calls.append("search_services")
         words = query.casefold().split()
         return [
             s
@@ -142,18 +180,21 @@ class FakeMyDocClient(DemoStore):
             and (not words or any(w in s.name.casefold() or w in s.specialty for w in words))
         ]
 
+    @mis_call
     async def get_doctor(self, doctor_id: str) -> Doctor:
         for doctor in self.doctors:
             if doctor.id == doctor_id:
                 return doctor
         raise NotFoundError(doctor_id)
 
+    @mis_call
     async def get_service(self, service_id: str) -> Service:
         for service in self.services:
             if service.id == service_id:
                 return service
         raise NotFoundError(service_id)
 
+    @mis_call
     async def free_slots(
         self,
         *,
@@ -166,7 +207,6 @@ class FakeMyDocClient(DemoStore):
         branch_id: str | None = None,
         doctor_id: str | None = None,
     ) -> list[Slot]:
-        self.calls.append("free_slots")
         services = {s.id for s in await self.search_services(clinic_id, query)}
         found = []
         for slot in self.slots:
@@ -184,18 +224,20 @@ class FakeMyDocClient(DemoStore):
             found.append(slot)
         return sorted(found, key=lambda s: s.start)
 
+    @mis_call
     async def get_slot(self, slot_id: str) -> Slot | None:
-        self.calls.append("get_slot")
         if slot_id in self.taken:
             return None
         return next((s for s in self.slots if s.id == slot_id), None)
 
+    @mis_call
     async def create_booking(
         self, *, patient_id: str, slot_id: str, idempotency_key: str
     ) -> Booking:
-        self.calls.append("create_booking")
-        existing = await self.find_booking(patient_id=patient_id, idempotency_key=idempotency_key)
+        existing = self._existing_booking(patient_id, idempotency_key)
         if existing is not None:
+            if existing.slot.id != slot_id:
+                raise MyDocValidationError
             return existing
         slot = await self.get_slot(slot_id)
         if slot is None:
@@ -209,7 +251,11 @@ class FakeMyDocClient(DemoStore):
         self.taken.add(slot_id)
         return booking
 
+    @mis_call
     async def find_booking(self, *, patient_id: str, idempotency_key: str) -> Booking | None:
+        return self._existing_booking(patient_id, idempotency_key)
+
+    def _existing_booking(self, patient_id: str, idempotency_key: str) -> Booking | None:
         for booking in self.bookings:
             if booking.patient_id == patient_id and booking.idempotency_key == idempotency_key:
                 if not self._patient_can(patient_id, booking.slot, "booking"):
@@ -217,6 +263,7 @@ class FakeMyDocClient(DemoStore):
                 return booking
         return None
 
+    @mis_call
     async def patient_bookings(self, patient_id: str) -> list[Booking]:
         return [
             b
@@ -233,70 +280,157 @@ class FakeMyDocClient(DemoStore):
         self.slots = [replace(s, start=start) if s.id == slot_id else s for s in self.slots]
 
     # Кабинет пациента (A2)
+    @mis_call
+    async def patient_services(self, ctx: RequestContext, query: str) -> list[Service]:
+        patient.check_access(self, ctx, "booking")
+        ids = {s.service_id for s in self.slots if patient.in_branch(ctx, s)}
+        return [s for s in await self.search_services(ctx.clinic_id, query) if s.id in ids]
+
+    @mis_call
+    async def patient_slot(self, ctx: RequestContext, slot_id: str) -> Slot:
+        patient.check_access(self, ctx, "booking")
+        slot = next((s for s in self.slots if s.id == slot_id), None)
+        if slot is None:
+            raise NotFoundError
+        if not patient.in_branch(ctx, slot):
+            raise AccessDeniedError
+        return slot
+
+    @mis_call
     async def patient_home(self, ctx: RequestContext) -> dict:
+        if ctx.role == "patient":
+            upcoming = (
+                b
+                for b in await self.patient_visits(ctx)
+                if b.status in {"created", "confirmed"} and b.slot.start > self.now
+            )
+            return {"next_visit": min(upcoming, key=lambda b: b.slot.start, default=None)}
         raise NotImplementedError
 
+    @mis_call
     async def patient_doctors(self, ctx: RequestContext, service_id: str) -> list[Doctor]:
+        if ctx.role == "patient":
+            patient.check_access(self, ctx, "booking")
+            if (await self.get_service(service_id)).clinic_id != ctx.clinic_id:
+                raise AccessDeniedError
+            ids = {
+                s.doctor_id
+                for s in self.slots
+                if patient.in_branch(ctx, s) and s.service_id == service_id
+            }
+            return [
+                d
+                for d in self.doctors
+                if d.id in ids and d.clinic_id == ctx.clinic_id and ctx.branch_id in d.branch_ids
+            ]
         raise NotImplementedError
 
+    @mis_call
     async def patient_visits(self, ctx: RequestContext) -> list[Booking]:
+        if ctx.role == "patient":
+            patient.check_access(self, ctx, "visits")
+            return patient.visits(self, ctx)
         raise NotImplementedError
 
+    @mis_call
     async def patient_visit(self, ctx: RequestContext, visit_id: str) -> Booking:
+        if ctx.role == "patient":
+            patient.check_access(self, ctx, "visits")
+            return patient.visit(self, ctx, visit_id)
         raise NotImplementedError
 
+    @mis_call
     async def cancel_visit(
         self, ctx: RequestContext, visit_id: str, idempotency_key: str
     ) -> Booking:
         raise NotImplementedError
 
+    @mis_call
     async def reschedule_visit(
         self, ctx: RequestContext, visit_id: str, slot_id: str, idempotency_key: str
     ) -> Booking:
         raise NotImplementedError
 
+    @mis_call
     async def patient_history(self, ctx: RequestContext) -> list[dict]:
+        if ctx.role == "patient":
+            patient.check_access(self, ctx, "history")
+            return patient.history(self, ctx)
         raise NotImplementedError
 
+    @mis_call
     async def patient_analyses(self, ctx: RequestContext) -> list[dict]:
         raise NotImplementedError
 
+    @mis_call
     async def patient_documents(self, ctx: RequestContext) -> list[dict]:
+        if ctx.role == "patient":
+            patient.check_access(self, ctx, "documents")
+            return [doc for doc, _ in patient.documents(self, ctx)]
         raise NotImplementedError
 
+    @mis_call
     async def download_document(self, ctx: RequestContext, document_id: str) -> bytes:
+        if ctx.role == "patient":
+            patient.check_access(self, ctx, "documents")
+            return patient.download(self, ctx, document_id)
         raise NotImplementedError
 
+    @mis_call
     async def patient_bonuses(self, ctx: RequestContext) -> dict:
-        raise NotImplementedError
+        return finance.bonuses(self, ctx)
 
+    @mis_call
     async def patient_payments(self, ctx: RequestContext) -> list[dict]:
-        raise NotImplementedError
+        return finance.history(self, ctx)
 
+    @mis_call
     async def create_payment(
         self, ctx: RequestContext, visit_id: str, idempotency_key: str
     ) -> dict:
-        raise NotImplementedError
+        return finance.create(self, ctx, visit_id, idempotency_key)
 
+    @mis_call
     async def payment_status(self, ctx: RequestContext, idempotency_key: str) -> dict:
-        raise NotImplementedError
+        return finance.status(self, ctx, idempotency_key)
 
     # Кабинет врача (A3)
+    @mis_call
+    async def find_protocol_operation(
+        self, ctx: RequestContext, visit_id: str, action: str, idempotency_key: str
+    ) -> dict | None:
+        return DoctorCabinet(self, ctx, "protocols").find(visit_id, action, idempotency_key)
+
+    @mis_call
     async def doctor_schedule(self, ctx: RequestContext, day: date) -> list[dict]:
+        if ctx.role == "doctor":
+            return DoctorCabinet(self, ctx, "schedule").schedule(day)
         raise NotImplementedError
 
+    @mis_call
     async def set_visit_status(self, ctx: RequestContext, visit_id: str, status: str) -> dict:
         raise NotImplementedError
 
+    @mis_call
     async def patient_chart(self, ctx: RequestContext, patient_id: str) -> dict:
+        if ctx.role == "doctor":
+            return DoctorCabinet(self, ctx, "chart").chart(patient_id)
         raise NotImplementedError
 
+    @mis_call
     async def protocol_templates(self, ctx: RequestContext) -> list[dict]:
+        if ctx.role == "doctor":
+            DoctorCabinet(self, ctx, "protocols")
+            return templates()
         raise NotImplementedError
 
+    @mis_call
     async def get_protocol(self, ctx: RequestContext, visit_id: str) -> dict:
+        if ctx.role == "doctor":
+            return DoctorCabinet(self, ctx, "protocols").read(visit_id)
         raise NotImplementedError
 
+    @mis_call
     async def save_protocol(
         self,
         ctx: RequestContext,
@@ -305,9 +439,16 @@ class FakeMyDocClient(DemoStore):
         fields: dict[str, str],
         idempotency_key: str,
     ) -> dict:
+        if ctx.role == "doctor":
+            return DoctorCabinet(self, ctx, "protocols").save(
+                visit_id, template_id, fields, idempotency_key
+            )
         raise NotImplementedError
 
+    @mis_call
     async def publish_protocol(
         self, ctx: RequestContext, visit_id: str, idempotency_key: str
     ) -> dict:
+        if ctx.role == "doctor":
+            return DoctorCabinet(self, ctx, "protocols").publish(visit_id, idempotency_key)
         raise NotImplementedError

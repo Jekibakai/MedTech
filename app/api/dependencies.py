@@ -30,6 +30,9 @@ def bearer_token(
     return credentials.credentials
 
 
+IdempotencyKey = Annotated[
+    str, Header(alias="Idempotency-Key", min_length=1, max_length=128, pattern=r"\S")
+]
 MyDoc = Annotated[MyDocClient, Depends(get_mydoc)]
 SessionStore = Annotated[Sessions, Depends(get_sessions)]
 BearerToken = Annotated[str, Depends(bearer_token)]
