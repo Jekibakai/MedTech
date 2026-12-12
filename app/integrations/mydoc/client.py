@@ -17,6 +17,7 @@ from datetime import date, time
 from typing import Protocol
 
 from app.domain import follow_up as care
+from app.domain.identity import FirstLogin, FirstLoginResult, Profile, ProfileUpdate
 from app.domain.visit_support import SupportCommand, VisitSupport
 from app.integrations.mydoc.clinic_care import ClinicCareClient
 from app.integrations.mydoc.models import (
@@ -98,6 +99,14 @@ class MyDocClient(VoiceClient, PlannerClient, ClinicCareClient, Protocol):
         ...
 
     async def verify_doctor_code(self, phone: str, code: str) -> str: ...
+
+    # 2.6 Первый вход пациента: поиск карты по ИИН и создание учётной записи в МИС.
+    async def first_login(self, cmd: FirstLogin, key: str) -> FirstLoginResult: ...
+
+    # 2.7 Профиль пациента. Изменять можно только поля из Profile.editable.
+    async def patient_profile(self, ctx: RequestContext) -> Profile: ...
+
+    async def update_profile(self, ctx: RequestContext, cmd: ProfileUpdate) -> Profile: ...
 
     async def access(self, user_id: str) -> Access: ...
 

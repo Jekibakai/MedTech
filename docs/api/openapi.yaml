@@ -2654,6 +2654,97 @@ paths:
         '409': {$ref: '#/components/responses/CareConflict'}
         '422': {$ref: '#/components/responses/Validation'}
         '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/auth/patient/first-login:
+    post:
+      tags: [Вход]
+      summary: 'Первый вход пациента: найти карту по ИИН и получить пароль в WhatsApp'
+      operationId: patient_first_login
+      description: |-
+        Карту ищет МИС: ключ — ИИН, телефон и ФИО — для сверки (2.6, стр. 10).
+        Пароль новой учётной записи МИС отправляет только на номер из карты, в ответ он не попадает.
+        `verification_required`: `no_iin` — ИИН нет, `invalid_iin` — ИИН не прошёл проверку формата
+        (исправить и отправить снова), `check` — данные расходятся с картой или карт несколько;
+        пациент обращается в регистратуру с `verification_id` (процедура MyDoc, Q-09).
+        `account_exists` — учётная запись уже есть, войдите паролем. Повтор с тем же ключом и телом
+        возвращает прежний ответ, с другим телом — 422. Не больше 5 попыток в час на номер.
+      parameters:
+      - {$ref: '#/components/parameters/IdempotencyKey'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/FirstLogin'}
+            example: {iin: '010202500786', phone: '+77000000003', full_name: Арман Сапаров}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/FirstLoginResult'}
+              examples:
+                sent:
+                  summary: Карта найдена, пароль отправлен в WhatsApp
+                  value: {status: sent, delivery: whatsapp, phone_hint: '+7 ••• ••• 00 03'}
+                check:
+                  summary: Нужна проверка регистратуры MyDoc
+                  value: {status: verification_required, reason: check, verification_id: 5f0c9a52-0d7e-4b38-9b0e-2f7a1c4d8e61}
+        '422': {$ref: '#/components/responses/Validation'}
+        '429': {$ref: '#/components/responses/TooManyAttempts'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/patient/profile:
+    get:
+      tags: [Пациент]
+      summary: Личные и контактные данные
+      operationId: patient_profile
+      description: Карта пациента одна на платформу MyDoc, поэтому профиль одинаков во всех клиниках. ИИН скрыт, кроме последних 4 цифр.
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Profile'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    patch:
+      tags: [Пациент]
+      summary: Изменить разрешённые поля профиля
+      operationId: update_patient_profile
+      description: |-
+        Менять можно только поля из `Profile.editable` (email, адрес, язык). ФИО, ИИН, дату рождения
+        и телефон меняет регистратура. Передавайте только изменённые поля; `null` очищает email или
+        адрес. `expected_version` устарел — 409, перечитайте профиль. Повтор уже применённого
+        изменения после обрыва связи возвращает текущий профиль.
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ProfileUpdate'}
+            example: {expected_version: 1, email: aliya@example.com, language: kk}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Profile'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '409': {$ref: '#/components/responses/CareConflict'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
 components:
   schemas:
     Access:
@@ -4169,6 +4260,107 @@ components:
           - {type: 'null'}
       type: object
       required: [action, text, sources, machine]
+    FirstLogin:
+      properties:
+        iin:
+          anyOf:
+          - {type: string, maxLength: 32}
+          - {type: 'null'}
+        no_iin: {type: boolean, default: false}
+        phone:
+          type: string
+          pattern: ^\+[1-9][0-9]{7,14}$
+          examples: ['+77000000003']
+        full_name: {type: string, maxLength: 200, minLength: 3}
+      additionalProperties: false
+      type: object
+      required: [phone, full_name]
+      description: Пустой `iin` и `no_iin=true` — у пациента нет ИИН (иностранный гражданин и т. п.).
+    FirstLoginResult:
+      properties:
+        status:
+          type: string
+          enum: [sent, account_exists, verification_required]
+        reason:
+          anyOf:
+          - type: string
+            enum: [no_iin, invalid_iin, check]
+          - {type: 'null'}
+        delivery:
+          anyOf:
+          - {type: string, const: whatsapp}
+          - {type: 'null'}
+        phone_hint:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+        verification_id:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+      type: object
+      required: [status]
+      description: '`sent` — учётная запись создана, пароль отправлен в WhatsApp на `phone_hint`.
+
+
+        Пароль уходит только на номер из карты. Если ИИН, телефон и ФИО расходятся с картой
+
+        или похожих карт несколько, ответ — `verification_required` без данных карты.'
+    Profile:
+      properties:
+        full_name: {type: string}
+        birth_date:
+          anyOf:
+          - {type: string, format: date}
+          - {type: 'null'}
+        iin:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+          description: Последние 4 цифры, остальные скрыты
+        phone: {type: string}
+        email:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+        address:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+        language:
+          type: string
+          enum: [ru, kk]
+        version: {type: integer}
+        updated_at:
+          anyOf:
+          - {type: string, format: date-time}
+          - {type: 'null'}
+        editable:
+          items: {type: string}
+          type: array
+          description: Поля, которые MyDoc разрешает менять пациенту
+      type: object
+      required: [full_name, birth_date, iin, phone, email, address, language, version, updated_at, editable]
+    ProfileUpdate:
+      properties:
+        expected_version: {type: integer, minimum: 1.0}
+        email:
+          anyOf:
+          - {type: string, pattern: '^[^@\s]{1,64}@[^@\s]{1,190}\.[A-Za-z]{2,24}$'}
+          - {type: 'null'}
+        address:
+          anyOf:
+          - {type: string, maxLength: 300, minLength: 3}
+          - {type: 'null'}
+        language:
+          anyOf:
+          - type: string
+            enum: [ru, kk]
+          - {type: 'null'}
+      additionalProperties: false
+      type: object
+      required: [expected_version]
+      description: Передавайте только изменённые поля. `null` очищает email или адрес.
   securitySchemes:
     HTTPBearer: {type: http, scheme: bearer}
   parameters:
@@ -4391,6 +4583,13 @@ components:
           schema: {$ref: '#/components/schemas/Error'}
           example:
             error: {code: state_conflict, message: Состояние изменилось. Обновите данные.}
+    TooManyAttempts:
+      description: Слишком много попыток с этого номера.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+          example:
+            error: {code: too_many_attempts, message: Слишком много попыток. Повторите через час или обратитесь в клинику.}
     Unavailable:
       description: Ответ от MyDoc не получен.
       content:

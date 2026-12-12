@@ -39,6 +39,7 @@ from .care_commands import CareCabinet
 from .clinic_care import ClinicCareMixin
 from .doctor import DoctorCabinet, templates
 from .faults import mis_call
+from .identity import IdentityMixin
 from .patient import DEMO_VISITS
 from .planner import FakePlannerMixin
 from .store import ALMATY, DemoStore
@@ -48,7 +49,9 @@ from .voice import VoiceMixin
 CODE_TTL = 180
 
 
-class FakeMyDocClient(VoiceMixin, FakePlannerMixin, VisitSupportMixin, ClinicCareMixin, DemoStore):
+class FakeMyDocClient(
+    IdentityMixin, VoiceMixin, FakePlannerMixin, VisitSupportMixin, ClinicCareMixin, DemoStore
+):
     @classmethod
     def with_visits(cls) -> "FakeMyDocClient":
         client = cls()

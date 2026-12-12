@@ -1,4 +1,4 @@
-import type { Access, Login, Scope, Slot, Tokens } from "./types";
+import type { Access, FirstLogin, FirstLoginResult, Login, Scope, Slot, Tokens } from "./types";
 
 export class ApiError extends Error {
   constructor(public status: number, public code: string, public alternatives?: Slot[]) {
@@ -58,6 +58,12 @@ const json = (body: unknown): RequestInit => ({
 
 export async function login(transport: Transport, role: Scope["role"], phone: string, password: string): Promise<Login> {
   return read(await transport.request("/auth/" + role + "/login", json({ phone, password })));
+}
+
+/** Повтор с тем же ключом и телом возвращает прежний ответ МИС и не тратит попытку. */
+export async function firstLogin(transport: Transport, body: FirstLogin, key: string): Promise<FirstLoginResult> {
+  const init = json(body);
+  return read(await transport.request("/auth/patient/first-login", {...init, headers: {...init.headers, "Idempotency-Key": key}}));
 }
 
 /** One rotating token pair shared across currently authorised roles and branches. */
@@ -176,6 +182,9 @@ export class Client {
       throw error;
     }
   }
+
+  patch = async <T>(path: string, body: unknown): Promise<T> =>
+    read(await this.raw(path, {...json(body), method: "PATCH"}));
 
   upload = async <T>(bytes: Uint8Array, key: string): Promise<T> =>
     this.commit("/patient/uploads",{

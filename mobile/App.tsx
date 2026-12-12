@@ -17,6 +17,7 @@ import Stage3 from "./src/stages/Stage3";
 import Stage4 from "./src/stages/Stage4";
 import Stage5 from "./src/stages/Stage5";
 import Stage6 from "./src/stages/Stage6";
+import { FirstLoginForm, ProfileCard } from "./src/Account";
 
 type Authorised = { connection: Session; access: Access };
 type Env={demo:boolean;today:string};
@@ -31,6 +32,8 @@ function LoginScreen({kk,t,toggle,env,onLogin,exit}:{kk:boolean;t:Language;toggl
   const [password,setPassword]=useState("");
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
+  const [notice,setNotice]=useState("");
+  const [first,setFirst]=useState(false);
   async function login(r:Role=role, number=phone, secret=password){
     if (busy) return;
     setError("");setBusy(true);
@@ -39,24 +42,28 @@ function LoginScreen({kk,t,toggle,env,onLogin,exit}:{kk:boolean;t:Language;toggl
   }
   return <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{padding:22,gap:20,flexGrow:1,justifyContent:'center'}}>
     <Row style={{justifyContent:'space-between'}}><Brand/><Lang kk={kk} toggle={toggle}/></Row>
+    {first ? <FirstLoginForm t={t} onCancel={()=>setFirst(false)} onDone={(number,text)=>{setFirst(false);setRole("patient");setPhone(number);setPassword("");setError("");setNotice(text)}}/> : <>
     <View style={{gap:6}}>
       <Title>{t("Вход в кабинет","Жеке кабинетке кіру")}</Title>
       <Small>{t("Приёмы, назначения и сообщения вашей клиники","Емханаңыздағы қабылдаулар, тағайындаулар және хабарламалар")}</Small>
     </View>
     <Card>
-      <Row>{(["patient","doctor"] as const).map(r=><Button key={r} style={{flex:1}} tone={role===r?"primary":"secondary"} label={roleTitle(r,t)} onPress={()=>{setRole(r);setError("");setPassword("")}}/>)}</Row>
+      <Row>{(["patient","doctor"] as const).map(r=><Button key={r} style={{flex:1}} tone={role===r?"primary":"secondary"} label={roleTitle(r,t)} onPress={()=>{setRole(r);setError("");setNotice("");setPassword("")}}/>)}</Row>
       <Label>{t("Телефон","Телефон")}</Label>
       <Field placeholder="+7 700 000 00 00" value={phone} onChangeText={setPhone} textContentType="telephoneNumber" autoComplete="tel" keyboardType="phone-pad"/>
       <Label>{t("Пароль","Құпиясөз")}</Label>
       <Field secureTextEntry autoComplete="password" value={password} onChangeText={setPassword} placeholder={t("Введите пароль","Құпиясөзді енгізіңіз")} onSubmitEditing={()=>{if(phone&&password)void login()}}/>
+      {!!notice && <Small accessibilityRole="alert" style={{color:colors.primary}}>{notice}</Small>}
       <ErrorLine text={error}/>
       <Button label={busy?t("Входим…","Кіру…"):t("Войти","Кіру")} disabled={busy||!phone||!password} icon="log-in" onPress={()=>void login()}/>
     </Card>
+    {role==="patient" && <Button tone="quiet" icon="user-plus" label={t("Впервые в MyDoc? Найти карту","MyDoc-қа алғаш рет пе? Картаны табу")} disabled={busy} onPress={()=>{setFirst(true);setError("");setNotice("")}}/>}
     {env?.demo && <View style={{gap:12}}>
       <Small style={{textAlign:"center"}}>{t("Демо · только вымышленные данные","Демо · тек ойдан алынған деректер")}</Small>
       <Row><Button style={{flex:1}} tone="secondary" label={t("Алия · пациент","Әлия · пациент")} disabled={busy} onPress={()=>void login("patient","+77000000001","aliya-demo")}/>
         <Button style={{flex:1}} tone="secondary" label={t("Дана · врач","Дана · дәрігер")} disabled={busy} onPress={()=>void login("doctor","+77000000002","dana-demo")}/></Row>
     </View>}
+    </>}
   </ScrollView>
 }
 
@@ -155,7 +162,7 @@ function Shell({user,scope,initial,select,kk,t,toggle,env}:{user:Authorised;scop
     {name:"more",label:t("Ещё","Тағы"),icon:"grid"}
   ];
   return <Context.Provider value={{...scope,kk,t,go,back,refresh,revision,openIn,today:env.today,
-      raw:client.raw,get:client.get,post:client.post,upload:client.upload}}>
+      raw:client.raw,get:client.get,post:client.post,patch:client.patch,upload:client.upload}}>
     <Row style={{paddingHorizontal:18,paddingVertical:12,borderBottomWidth:1,borderColor:colors.line,backgroundColor:colors.paper,gap:9}}>
       {pages.length>1 && <IconButton icon="arrow-left" label={t("Назад","Артқа")} onPress={back}/>}
       <Pressable style={{flex:1,gap:1}} accessibilityRole="button" accessibilityLabel={t("Сменить кабинет","Кабинетті ауыстыру")} onPress={()=>{refresh();go({name:"profile"})}}>
@@ -168,6 +175,7 @@ function Shell({user,scope,initial,select,kk,t,toggle,env}:{user:Authorised;scop
       contentContainerStyle={{padding:18,paddingBottom:32,gap:15}}>
       <ErrorLine text={error}/>
       {page.name==="profile"?<>
+        {patient && <><Title>{t("Профиль","Профиль")}</Title><ProfileCard key={scope.clinicId}/></>}
         <Title>{t("Выберите кабинет","Кабинетті таңдаңыз")}</Title>
         <Card>{scopes(grants).map(s=><ListLink key={s.role+s.branchId} icon={sameScope(s,scope)?"check-circle":"map-pin"} label={roleTitle(s.role,t)+" · "+s.clinic} sub={s.branch} onPress={()=>select(s,home)}/>)}</Card>
         <Button tone="secondary" label={t("Сменить язык на казахский","Тілді орысшаға ауыстыру")} onPress={toggle}/>

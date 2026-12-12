@@ -3,7 +3,8 @@ from typing import Annotated
 from fastapi import APIRouter
 from pydantic import BaseModel, Field, SecretStr
 
-from app.api.dependencies import BearerToken, MyDoc, SessionStore
+from app.api.dependencies import BearerToken, IdempotencyKey, MyDoc, SessionStore
+from app.domain.identity import FirstLogin, FirstLoginResult
 from app.services.auth import LoginResult, Tokens, login
 
 router = APIRouter(prefix="/auth", tags=["Вход"])
@@ -37,6 +38,22 @@ class Refresh(BaseModel):
 async def patient_login(data: PasswordLogin, client: MyDoc, sessions: SessionStore) -> LoginResult:
     user = await client.authenticate("patient", data.phone, data.password.get_secret_value())
     return await login(client, sessions, user)
+
+
+@router.post(
+    "/patient/first-login",
+    operation_id="patient_first_login",
+    summary="Первый вход пациента: найти карту по ИИН и получить пароль в WhatsApp",
+)
+async def patient_first_login(
+    data: FirstLogin, key: IdempotencyKey, client: MyDoc
+) -> FirstLoginResult:
+    """Карту ищет МИС: ключ — ИИН, телефон и ФИО — для сверки. Пароль новой учётной записи
+    МИС отправляет только на номер из карты, в ответ он не попадает. Если ИИН нет, он неверен,
+    данные расходятся с картой или карт несколько — `verification_required`: пациент
+    обращается в регистратуру (процедура MyDoc, Q-09). Повтор с тем же ключом и телом
+    возвращает прежний ответ, с другим телом — 422. Не больше 5 попыток в час на номер."""
+    return await client.first_login(data, key)
 
 
 @router.post(

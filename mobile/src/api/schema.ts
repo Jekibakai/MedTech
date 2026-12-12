@@ -1598,6 +1598,59 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/patient/first-login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Первый вход пациента: найти карту по ИИН и получить пароль в WhatsApp
+         * @description Карту ищет МИС: ключ — ИИН, телефон и ФИО — для сверки (2.6, стр. 10).
+         *     Пароль новой учётной записи МИС отправляет только на номер из карты, в ответ он не попадает.
+         *     `verification_required`: `no_iin` — ИИН нет, `invalid_iin` — ИИН не прошёл проверку формата
+         *     (исправить и отправить снова), `check` — данные расходятся с картой или карт несколько;
+         *     пациент обращается в регистратуру с `verification_id` (процедура MyDoc, Q-09).
+         *     `account_exists` — учётная запись уже есть, войдите паролем. Повтор с тем же ключом и телом
+         *     возвращает прежний ответ, с другим телом — 422. Не больше 5 попыток в час на номер.
+         */
+        post: operations["patient_first_login"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/patient/profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Личные и контактные данные
+         * @description Карта пациента одна на платформу MyDoc, поэтому профиль одинаков во всех клиниках. ИИН скрыт, кроме последних 4 цифр.
+         */
+        get: operations["patient_profile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Изменить разрешённые поля профиля
+         * @description Менять можно только поля из `Profile.editable` (email, адрес, язык). ФИО, ИИН, дату рождения
+         *     и телефон меняет регистратура. Передавайте только изменённые поля; `null` очищает email или
+         *     адрес. `expected_version` устарел — 409, перечитайте профиль. Повтор уже применённого
+         *     изменения после обрыва связи возвращает текущий профиль.
+         */
+        patch: operations["update_patient_profile"];
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2570,6 +2623,51 @@ export interface components {
             topic?: string | null;
             recipient?: ("doctor" | "admin") | null;
         };
+        /** @description Пустой `iin` и `no_iin=true` — у пациента нет ИИН (иностранный гражданин и т. п.). */
+        FirstLogin: {
+            iin?: string | null;
+            /** @default false */
+            no_iin: boolean;
+            /** @example +77000000003 */
+            phone: string;
+            full_name: string;
+        };
+        /**
+         * @description `sent` — учётная запись создана, пароль отправлен в WhatsApp на `phone_hint`.
+         *
+         *     Пароль уходит только на номер из карты. Если ИИН, телефон и ФИО расходятся с картой
+         *     или похожих карт несколько, ответ — `verification_required` без данных карты.
+         */
+        FirstLoginResult: {
+            /** @enum {string} */
+            status: "sent" | "account_exists" | "verification_required";
+            reason?: ("no_iin" | "invalid_iin" | "check") | null;
+            delivery?: "whatsapp" | null;
+            phone_hint?: string | null;
+            verification_id?: string | null;
+        };
+        Profile: {
+            full_name: string;
+            birth_date: string | null;
+            /** @description Последние 4 цифры, остальные скрыты */
+            iin: string | null;
+            phone: string;
+            email: string | null;
+            address: string | null;
+            /** @enum {string} */
+            language: "ru" | "kk";
+            version: number;
+            updated_at: string | null;
+            /** @description Поля, которые MyDoc разрешает менять пациенту */
+            editable: string[];
+        };
+        /** @description Передавайте только изменённые поля. `null` очищает email или адрес. */
+        ProfileUpdate: {
+            expected_version: number;
+            email?: string | null;
+            address?: string | null;
+            language?: ("ru" | "kk") | null;
+        };
     };
     responses: {
         /** @description Размер аудио превышает 10 МиБ. */
@@ -2634,6 +2732,23 @@ export interface components {
                  *       "error": {
                  *         "code": "state_conflict",
                  *         "message": "Состояние изменилось. Обновите данные."
+                 *       }
+                 *     }
+                 */
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description Слишком много попыток с этого номера. */
+        TooManyAttempts: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "error": {
+                 *         "code": "too_many_attempts",
+                 *         "message": "Слишком много попыток. Повторите через час или обратитесь в клинику."
                  *       }
                  *     }
                  */
@@ -6392,6 +6507,117 @@ export interface operations {
             401: components["responses"]["Expired"];
             403: components["responses"]["VoiceDenied"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["CareConflict"];
+            422: components["responses"]["Validation"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    patient_first_login: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Уникальный ключ одного действия. Сохраните при повторе. При изменении запроса используйте новый ключ (иначе 422). */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "iin": "010202500786",
+                 *       "phone": "+77000000003",
+                 *       "full_name": "Арман Сапаров"
+                 *     }
+                 */
+                "application/json": components["schemas"]["FirstLogin"];
+            };
+        };
+        responses: {
+            /** @description Успешный ответ */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FirstLoginResult"];
+                };
+            };
+            422: components["responses"]["Validation"];
+            429: components["responses"]["TooManyAttempts"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    patient_profile: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @example patient */
+                "X-Role": components["parameters"]["Role"];
+                /** @example arai */
+                "X-Clinic-Id": components["parameters"]["ClinicId"];
+                /** @example arai-center */
+                "X-Branch-Id": components["parameters"]["BranchId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Успешный ответ */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Profile"];
+                };
+            };
+            401: components["responses"]["Expired"];
+            403: components["responses"]["Denied"];
+            422: components["responses"]["Validation"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    update_patient_profile: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @example patient */
+                "X-Role": components["parameters"]["Role"];
+                /** @example arai */
+                "X-Clinic-Id": components["parameters"]["ClinicId"];
+                /** @example arai-center */
+                "X-Branch-Id": components["parameters"]["BranchId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "expected_version": 1,
+                 *       "email": "aliya@example.com",
+                 *       "language": "kk"
+                 *     }
+                 */
+                "application/json": components["schemas"]["ProfileUpdate"];
+            };
+        };
+        responses: {
+            /** @description Успешный ответ */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Profile"];
+                };
+            };
+            401: components["responses"]["Expired"];
+            403: components["responses"]["Denied"];
             409: components["responses"]["CareConflict"];
             422: components["responses"]["Validation"];
             503: components["responses"]["Unavailable"];

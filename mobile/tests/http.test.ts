@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ApiError, Client } from "../src/http";
+import { ApiError, Client, firstLogin, type Transport } from "../src/http";
 import { date, when } from "../src/format";
 
 type Call = { path: string; key: string | null };
@@ -63,4 +63,35 @@ test("booking confirmation recovers through bookings/status", async () => {
 test("dates are shown as dd.mm.yyyy with local time", () => {
   assert.equal(date("2026-12-22"), "22.12.2026");
   assert.equal(when("2026-12-22T10:00:00+05:00"), "22.12.2026 · 10:00");
+});
+
+test("first login sends the key and body; the password never comes back", async () => {
+  const seen: Array<{ path: string; init: RequestInit }> = [];
+  const transport: Transport = {
+    id: () => "unused",
+    async request(path, init = {}) {
+      seen.push({ path, init });
+      return new Response(JSON.stringify({ status: "sent", delivery: "whatsapp", phone_hint: "+7 ••• ••• 00 03" }), { status: 200 });
+    },
+  };
+  const body = { iin: "010202500786", no_iin: false, phone: "+77000000003", full_name: "Арман Сапаров" };
+  const result = await firstLogin(transport, body, "k-first");
+  assert.equal(result.status, "sent");
+  assert.equal(seen[0].path, "/auth/patient/first-login");
+  assert.equal(new Headers(seen[0].init.headers).get("Idempotency-Key"), "k-first");
+  assert.equal(new Headers(seen[0].init.headers).get("Content-Type"), "application/json");
+  assert.deepEqual(JSON.parse(String(seen[0].init.body)), body);
+});
+
+test("profile patch uses PATCH with a JSON body and no idempotency key", async () => {
+  const seen: RequestInit[] = [];
+  const client = new Client(async (_path, init = {}) => {
+    seen.push(init);
+    return new Response(JSON.stringify({ version: 2 }), { status: 200 });
+  }, "patient", () => "never");
+  const result = await client.patch<{ version: number }>("/patient/profile", { expected_version: 1, language: "kk" });
+  assert.equal(result.version, 2);
+  assert.equal(seen[0].method, "PATCH");
+  assert.equal(new Headers(seen[0].headers).get("Idempotency-Key"), null);
+  assert.deepEqual(JSON.parse(String(seen[0].body)), { expected_version: 1, language: "kk" });
 });

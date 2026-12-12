@@ -12,6 +12,7 @@ export type AppCtx = Scope & {
   openIn: (clinicId: string, branchId: string, page: Page) => void;
   get: Client["get"];
   post: Client["post"];
+  patch: Client["patch"];
   raw: Client["raw"];
   upload: Client["upload"];
   today: string;
@@ -34,6 +35,7 @@ export function feedback(err: unknown, t: Language, writing = false) {
     if (err.status === 409) return t("Данные изменились. Обновите экран.", "Деректер өзгерді. Экранды жаңартыңыз.");
     if (err.code === "unsupported_audio") return t("Запишите голосовое сообщение ещё раз: формат M4A, WebM или WAV до 10 МиБ.", "Дауыстық хабарды қайта жазыңыз: 10 МиБ дейін M4A, WebM немесе WAV пішімі.");
     if (err.status === 413 || err.status === 415) return t("Выберите PDF, JPEG, PNG или HEIC до 10 МиБ.", "10 МиБ дейін PDF, JPEG, PNG немесе HEIC таңдаңыз.");
+    if (err.status === 429) return t("Слишком много попыток. Повторите через час или обратитесь в клинику.", "Әрекет тым көп. Бір сағаттан кейін қайталаңыз немесе емханаға хабарласыңыз.");
     if (err.status === 422) return t("Проверьте заполненные поля.", "Толтырылған өрістерді тексеріңіз.");
     if (writing && err.uncertain) return t("Подтверждение не получено. Повторите без изменений, чтобы проверить отправку.", "Растау алынбады. Жіберуді тексеру үшін өзгертпей қайталаңыз.");
   }

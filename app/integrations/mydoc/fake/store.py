@@ -25,6 +25,7 @@ from app.integrations.mydoc.models import (
 from . import patient
 from .care_store import CareStore
 from .doctor import DOCTOR_FEATURES, DOCTOR_PHONE, demo_doctors
+from .identity import IdentityStore
 from .patient import PATIENT_FEATURES, PATIENT_PHONE
 from .planner import PlannerStore
 from .support_store import SupportStore
@@ -97,6 +98,7 @@ def demo_slots() -> list[Slot]:
 class DemoStore:
     planner_state: PlannerStore = field(default_factory=PlannerStore, repr=False)
     voice: VoiceStore = field(default_factory=VoiceStore, repr=False)
+    identity: IdentityStore = field(default_factory=IdentityStore, repr=False)
     support: SupportStore = field(default_factory=SupportStore, repr=False)
     care: CareStore = field(default_factory=CareStore, repr=False)
     clinics: list[Clinic] = field(default_factory=demo_clinics)
@@ -107,7 +109,8 @@ class DemoStore:
     taken: set[str] = field(default_factory=set)
     calls: list[str] = field(default_factory=list)
     faults: dict[str, str] = field(default_factory=dict)
-    # MYDOC_FAKE_SHOW_CODES: код врача в stderr, мимо логов. Только локальная проверка.
+    # MYDOC_FAKE_SHOW_CODES: код врача и пароль нового пациента в stderr, мимо логов.
+    # Только локальная проверка: настоящая МИС отправляет их в WhatsApp.
     show_codes: bool = False
 
     # Демо-пароли вымышлены. В реальном клиенте их проверяет только МИС.
