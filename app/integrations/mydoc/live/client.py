@@ -423,12 +423,14 @@ class LiveMyDocClient(FakeMyDocClient):
             await self._patient_identity(user_id)
         elif user_id.startswith("md-u-"):
             uid = _num(user_id, "md-u-")
-            # /users supports branch_id, so a revoked membership takes effect immediately.
+            # /users filters by branch, so a revoked membership takes effect immediately.
+            # MyDoc spells this one parameter `branche_id` and rejects `branch_id` with 400.
             access = await super().access(user_id)
             valid = set()
             for branch in self.grants.get(user_id, {}).get("doctor", {}):
                 users = (
-                    await self.http.get("users", {"id": uid, "branch_id": _branch_id(branch)}) or []
+                    await self.http.get("users", {"id": uid, "branche_id": _branch_id(branch)})
+                    or []
                 )
                 if any(u.get("id") == uid for u in users):
                     valid.add(branch)

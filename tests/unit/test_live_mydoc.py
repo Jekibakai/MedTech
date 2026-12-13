@@ -85,6 +85,10 @@ class FakeMyDocServer:
             return ok([{"id": 777, "phone": "77000000099", "online_access": 1, "fio": "Тест Т",
                         "iin": "000101500123", "dob": "01.01.2000"}])  # fmt: skip
         if path == "users":
+            # Как настоящий MyDoc: филиал у /users — `branche_id`, лишние параметры → ошибка.
+            allowed = {"id", "branche_id", "username", "fullname", "page", "limit"}
+            if unknown := set(q) - allowed:
+                return fail(f"Неизвестные параметры запроса: {', '.join(sorted(unknown))}")
             return ok([{"id": 435, "fullname": "Врач Тестовый"}, {"id": 366, "fullname": "Админ"}])
         if path == "bookingservices":
             if q["branch_id"] == "19":

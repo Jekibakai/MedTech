@@ -54,8 +54,9 @@ Q-2. Можно ли в демо показать протокол в МИС ч�
 - [ ] Коммит, push и PR `a/live-mydoc` → `main` — по разрешению владельца. Предупредить Codex: в `mobile/package.json` SDK 58, пакеты только через `npx expo install`.
 - [ ] Репозиторий Public (владелец).
 - [ ] Деплой шлюза на Render (секреты в панели), проверка `/health` и входа с двух устройств.
-- [ ] APK: адрес шлюза в `mobile/eas.json` → `eas build -p android --profile preview` → GitHub Releases.
-- [ ] iOS: `npx expo start --tunnel` с `EXPO_PUBLIC_API_URL`, проверка на iPhone в Expo Go; ссылки в README и форму.
+- [x] APK (EAS preview, 14.12): шлюз Railway встроен в бандл, `/health` и вход Алии проверены; ссылка в README.
+- [x] Вход врача MD на живом API давал 422: `/users` в MyDoc принимает `branche_id`, а не `branch_id` (14.12). Исправлено в `live/client.py`, двойник МИС в тестах теперь отклоняет неизвестные параметры `/users`; 679 тестов, Ruff. На Railway — после push в `main`.
+- [x] iOS (14.12): Expo Go `exp://c-nurrrik-ry65ie-mxm9770em6b203m6.on.expo.app`, туннель Expo с шлюзом Railway; манифест и бандл через туннель проверены, на iPhone — проверить владельцу. Туннель держать до конца модерации.
 - [ ] Форма сдачи до 13.12 23:59; туннель и компьютер — до конца модерации 14.12.
 
 | # | Решение | Кто | Дата |
