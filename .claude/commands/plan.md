@@ -3,87 +3,33 @@ description: "Memory Bank: детальный план реализации по
 argument-hint: "<уточнения к задаче>"
 ---
 
-# PLAN Command - Task Planning
+# PLAN — план реализации
 
-This command creates detailed implementation plans based on complexity level determined in VAN mode.
+Составляет план по уровню, определённому на `/van`. **Код на этом этапе не пишется.**
+План один — в `memory-bank/tasks.md`. Планировщики ECC, создающие свои файлы планов (`/ecc:plan`, `/ecc:prp-plan`, `/ecc:plan-prd`), не используем (`.claude/rules/integration.md` → п. 5).
 
-## Memory Bank Integration
+Уточнения: $ARGUMENTS
 
-Reads from:
-- `memory-bank/tasks.md` - Task requirements and complexity level
-- `memory-bank/activeContext.md` - Current project context
-- `memory-bank/projectbrief.md` - Project foundation (if exists)
+## Что читать
+- `memory-bank/tasks.md` — уровень, свой блок, O-*, Q-*.
+- `memory-bank/activeContext.md` — свой блок.
+- `systemPatterns.md` — для уровней 3–4; `docs/api/openapi.yaml` — при смене маршрутов.
+- Код — только модули, которые задача затронет.
 
-Updates:
-- `memory-bank/tasks.md` - Adds detailed implementation plan
+## Шаги
+1. **Контекст.** Если `/van` не был выполнен или уровня нет — вернуться к `/van`.
+2. **План по уровню.**
+   - **Уровень 2:** файлы для изменения, шаги, критерии успеха.
+   - **Уровень 3:** компоненты и слои (`api` → `services` → `integrations`/`domain`), зависимости, риски, критерии успеха по шагам.
+   - **Уровень 4:** фазы с критериями успеха каждой, архитектурные решения, порядок сборки.
+   Для уровней 3–4 можно запустить `ecc:planner` или `ecc:architect` (узкое задание: задача, файлы, правила `CLAUDE.md`) и **перенести** вывод в `tasks.md`, а не хранить отдельно.
+3. **Контракт API.** Если меняются маршруты — сначала правка `docs/api/openapi.yaml` (скиллы `ecc:contract-first`, `ecc:api-design`), затем реализация; изменение — через PR с ревью A.
+4. **Проверка технологий.** Хватает ли текущего стека (FastAPI, `uv`, pytest; для `mobile/` — Expo). Новая зависимость — отдельный пункт плана и согласование.
+5. **Критерии успеха → тесты.** Для каждого шага — какие тесты его закроют (`.claude/rules/testing.md`), включая негативные случаи прав и повторов.
+6. **Ворота ревью.** Указать, какие агенты ECC проверят результат на `/build` (`integration.md` → п. 4).
+7. **Творческие фазы.** Пометить компоненты, где нужен выбор между вариантами (архитектура, UX, алгоритм) → `/creative`.
+8. **Memory Bank.** План — в свой блок `tasks.md`; решения владельца — O-*, вопросы — Q-*. Отметить, что планирование завершено.
 
-## Progressive Rule Loading
-
-### Step 1: Load Core Rules
-```
-Load: .cursor/rules/isolation_rules/main.mdc
-Load: .cursor/rules/isolation_rules/Core/memory-bank-paths.mdc
-```
-
-### Step 2: Load PLAN Mode Map
-```
-Load: .cursor/rules/isolation_rules/visual-maps/plan-mode-map.mdc
-```
-
-### Step 3: Load Complexity-Specific Planning Rules
-Based on complexity level from `memory-bank/tasks.md`:
-
-**Level 2:**
-```
-Load: .cursor/rules/isolation_rules/Level2/task-tracking-basic.mdc
-Load: .cursor/rules/isolation_rules/Level2/workflow-level2.mdc
-```
-
-**Level 3:**
-```
-Load: .cursor/rules/isolation_rules/Level3/task-tracking-intermediate.mdc
-Load: .cursor/rules/isolation_rules/Level3/planning-comprehensive.mdc
-Load: .cursor/rules/isolation_rules/Level3/workflow-level3.mdc
-```
-
-**Level 4:**
-```
-Load: .cursor/rules/isolation_rules/Level4/task-tracking-advanced.mdc
-Load: .cursor/rules/isolation_rules/Level4/architectural-planning.mdc
-Load: .cursor/rules/isolation_rules/Level4/workflow-level4.mdc
-```
-
-## Workflow
-
-1. **Read Task Context**
-   - Read `memory-bank/tasks.md` to get complexity level
-   - Read `memory-bank/activeContext.md` for current context
-   - Review codebase structure
-
-2. **Create Implementation Plan**
-   - **Level 2:** Document planned changes, files to modify, implementation steps
-   - **Level 3:** Create comprehensive plan with components, dependencies, challenges
-   - **Level 4:** Create phased implementation plan with architectural considerations
-
-3. **Technology Validation** (Level 2-4)
-   - Document technology stack selection
-   - Create proof of concept if needed
-   - Verify dependencies and build configuration
-
-4. **Identify Creative Phases**
-   - Flag components requiring design decisions
-   - Document which components need creative exploration
-
-5. **Update Memory Bank**
-   - Update `memory-bank/tasks.md` with complete plan
-   - Mark planning phase as complete
-
-## Usage
-
-Type `/plan` to start planning based on the task in `memory-bank/tasks.md`.
-
-## Next Steps
-
-- **If creative phases identified:** Use `/creative` command
-- **If no creative phases:** Proceed to `/build` command
-
+## Дальше
+- Есть творческие фазы → `/creative`.
+- Нет → `/build`.

@@ -3,76 +3,35 @@ description: "Memory Bank: инициализация, определение с
 argument-hint: "<описание задачи>"
 ---
 
-# VAN Command - Initialization & Entry Point
+# VAN — вход в задачу
 
-This command initializes the Memory Bank system, performs platform detection, determines task complexity, and routes to appropriate workflows.
+Определяет поток, контекст и уровень сложности задачи, затем направляет её на нужный этап.
+**Код на этом этапе не пишется.** Правила совместной работы с ECC — `.claude/rules/integration.md`.
 
-## Memory Bank Integration
+Задача: $ARGUMENTS
 
-**CRITICAL:** All Memory Bank files are located in `memory-bank/` directory:
-- `memory-bank/tasks.md` - Source of truth for task tracking
-- `memory-bank/activeContext.md` - Current focus
-- `memory-bank/progress.md` - Implementation status
-- `memory-bank/projectbrief.md` - Project foundation
+## Что читать (только это)
+- `memory-bank/activeContext.md` — свой блок потока (A / B / C) и блокеры.
+- `memory-bank/tasks.md` — свой блок, таблица решений O-*, открытые вопросы Q-*.
+- `memory-bank/team-plan.md` — только если неясно, чей это поток и чьи файлы.
+- `projectbrief.md`, `productContext.md`, `systemPatterns.md`, `techContext.md`, `reference/tz-*.md` — точечно, по разделу, нужному задаче.
 
-## Progressive Rule Loading
+## Шаги
+1. **Окружение.** Windows, PowerShell и Git Bash; команды проекта — из `CLAUDE.md` → «Команды».
+2. **Проверка Memory Bank.** Каталог `memory-bank/` и файлы на месте; если чего-то нет — сообщить, а не создавать заново с нуля.
+3. **Поток и владение.** Определить поток (A / B / C) и файлы, которые задача затронет. Чужие файлы и общие (`openapi.yaml`, `pyproject.toml`) — только через PR с ревью A.
+4. **Анализ задачи.** Сверить с `tasks.md`: это новая задача, продолжение или уже сделанное. Для незнакомой области кода можно запустить `Explore` или `ecc:code-explorer` с узким вопросом и попросить короткий итог.
+5. **Уровень сложности.**
+   | Уровень | Признак | Маршрут |
+   |---|---|---|
+   | 1 | точечный фикс, 1–2 файла, без смены контракта | сразу `/build` |
+   | 2 | небольшое улучшение в одном слое | `/plan` |
+   | 3 | функция через несколько слоёв или смена контракта | `/plan` → `/creative` при необходимости |
+   | 4 | архитектура, новая интеграция, сквозной сценарий | `/plan` → `/creative` |
+   Медданные, права, ИИ-ответы или платежи повышают уровень минимум до 2.
+6. **Риски.** Отметить затронутые правила `CLAUDE.md` (1–9) и вопросы Q-*, без которых задачу не закрыть.
+7. **Memory Bank.** В свой блок `tasks.md` — задача, уровень, ветка; в свой блок `activeContext.md` — текущий фокус одной-двумя строками.
 
-This command loads rules progressively to optimize context usage:
-
-### Step 1: Load Core Rules (Always Required)
-```
-Load: .cursor/rules/isolation_rules/main.mdc
-Load: .cursor/rules/isolation_rules/Core/memory-bank-paths.mdc
-Load: .cursor/rules/isolation_rules/Core/platform-awareness.mdc
-Load: .cursor/rules/isolation_rules/Core/file-verification.mdc
-```
-
-### Step 2: Load VAN Mode Map
-```
-Load: .cursor/rules/isolation_rules/visual-maps/van_mode_split/van-mode-map.mdc
-```
-
-### Step 3: Load Complexity-Specific Rules (Based on Task Analysis)
-After determining complexity level, load:
-- **Level 1:** `.cursor/rules/isolation_rules/Level1/workflow-level1.mdc`
-- **Level 2-4:** Load plan mode rules (transition to PLAN command)
-
-## Workflow
-
-1. **Platform Detection**
-   - Detect operating system
-   - Adapt commands for platform
-   - Set path separators
-
-2. **Memory Bank Verification**
-   - Check if `memory-bank/` directory exists
-   - If not, create Memory Bank structure
-   - Verify essential files exist
-
-3. **Task Analysis**
-   - Read `memory-bank/tasks.md` if exists
-   - Analyze task requirements
-   - Determine complexity level (1-4)
-
-4. **Route Based on Complexity**
-   - **Level 1:** Continue in VAN mode, proceed to implementation
-   - **Level 2-4:** Transition to `/plan` command
-
-5. **Update Memory Bank**
-   - Update `memory-bank/tasks.md` with complexity determination
-   - Update `memory-bank/activeContext.md` with current focus
-
-## Usage
-
-Type `/van` followed by your task description or initialization request.
-
-Example:
-```
-/van Initialize project for adding user authentication feature
-```
-
-## Next Steps
-
-- **Level 1 tasks:** Proceed directly to `/build` command
-- **Level 2-4 tasks:** Use `/plan` command for detailed planning
-
+## Дальше
+- Уровень 1 → `/build`.
+- Уровни 2–4 → `/plan`.

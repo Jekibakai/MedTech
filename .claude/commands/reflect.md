@@ -2,104 +2,28 @@
 description: "Memory Bank: рефлексия по завершённой реализации, уроки и улучшения"
 ---
 
-# REFLECT Command - Task Reflection
+# REFLECT — рефлексия по задаче
 
-This command facilitates structured reflection on completed implementation, documenting lessons learned and process improvements.
+Сравнивает результат с планом и фиксирует уроки проекта.
+Уроки проекта живут в `memory-bank/reflection/`. Instincts ECC (`/ecc:learn`) — только для личных общих привычек, не для знаний о MedTech.
 
-## Memory Bank Integration
+## Что читать
+- `memory-bank/tasks.md` — план и итог своей задачи.
+- `memory-bank/progress.md` — наблюдения при сборке.
+- `memory-bank/creative/creative-*.md` — по своей задаче (уровни 3–4).
+- `git diff` / изменённые файлы — для сверки с планом.
 
-Reads from:
-- `memory-bank/tasks.md` - Completed implementation details
-- `memory-bank/progress.md` - Implementation status and observations
-- `memory-bank/creative/creative-*.md` - Design decisions (Level 3-4)
+## Шаги
+1. **Проверка.** Реализация отмечена завершённой, проверки и ворота ревью из `/build` пройдены. Иначе — `/build`.
+2. **Обзор.** Сравнить реализацию с планом и решениями `creative/`: что совпало, что изменилось и почему. Проверить соблюдение правил `CLAUDE.md` (права, клиники, идемпотентность, ИИ, секреты, ПДн).
+   По желанию — `ecc:agent-evaluator` для оценки результата по рубрике; в документ — только выводы.
+3. **Рефлексия по уровню:**
+   - **Уровень 1:** что было сломано и как исправлено — 2–3 строки в `tasks.md`, отдельный файл не нужен.
+   - **Уровень 2:** что получилось, сложности, уроки.
+   - **Уровни 3–4:** то же + отличия от плана, улучшения процесса и техники, что сверить в действующей МИС (Q-01, Q-02 и др.).
+4. **Документ** (уровни 2–4): `memory-bank/reflection/reflection-[ID задачи].md`.
+   Разделы: Итог · Что получилось · Сложности · Уроки · Улучшения процесса (в т. ч. работа с ECC) · Улучшения техники · Следующие шаги.
+5. **Memory Bank.** Отметить `/reflect` в своём блоке `tasks.md` одной строкой с главным выводом; новые вопросы заказчику — в Q-*.
 
-Creates:
-- `memory-bank/reflection/reflection-[task_id].md` - Reflection document
-
-Updates:
-- `memory-bank/tasks.md` - Reflection status
-
-## Progressive Rule Loading
-
-### Step 1: Load Core Rules
-```
-Load: .cursor/rules/isolation_rules/main.mdc
-Load: .cursor/rules/isolation_rules/Core/memory-bank-paths.mdc
-```
-
-### Step 2: Load REFLECT Mode Map
-```
-Load: .cursor/rules/isolation_rules/visual-maps/reflect-mode-map.mdc
-```
-
-### Step 3: Load Complexity-Specific Reflection Rules
-Based on complexity level from `memory-bank/tasks.md`:
-
-**Level 1:**
-```
-Load: .cursor/rules/isolation_rules/Level1/quick-documentation.mdc
-```
-
-**Level 2:**
-```
-Load: .cursor/rules/isolation_rules/Level2/reflection-basic.mdc
-```
-
-**Level 3:**
-```
-Load: .cursor/rules/isolation_rules/Level3/reflection-intermediate.mdc
-```
-
-**Level 4:**
-```
-Load: .cursor/rules/isolation_rules/Level4/reflection-comprehensive.mdc
-```
-
-## Workflow
-
-1. **Verify Implementation Complete**
-   - Check `memory-bank/tasks.md` for implementation completion
-   - If not complete, return to `/build` command
-
-2. **Review Implementation**
-   - Compare implementation against original plan
-   - Review creative phase decisions (Level 3-4)
-   - Review code changes and testing
-
-3. **Document Reflection**
-
-   **Level 1:**
-   - Quick review of bug fix
-   - Document solution
-
-   **Level 2:**
-   - Review enhancement
-   - Document what went well
-   - Document challenges
-   - Document lessons learned
-
-   **Level 3-4:**
-   - Comprehensive review of implementation
-   - Compare against original plan
-   - Document what went well
-   - Document challenges encountered
-   - Document lessons learned
-   - Document process improvements
-   - Document technical improvements
-
-4. **Create Reflection Document**
-   - Create `memory-bank/reflection/reflection-[task_id].md`
-   - Structure: Summary, What Went Well, Challenges, Lessons Learned, Process Improvements, Technical Improvements, Next Steps
-
-5. **Update Memory Bank**
-   - Update `memory-bank/tasks.md` with reflection status
-   - Mark reflection phase as complete
-
-## Usage
-
-Type `/reflect` to start reflection on the completed task.
-
-## Next Steps
-
-After reflection complete, proceed to `/archive` command to finalize task documentation.
-
+## Дальше
+→ `/archive`.
