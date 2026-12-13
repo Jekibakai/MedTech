@@ -37,6 +37,7 @@ from app.integrations.mydoc.factory import build_client, mode
 from app.integrations.mydoc.fake import FakeMyDocClient
 from app.integrations.mydoc.fake.check_ins import tick
 from app.services.auth import Sessions
+from app.web.api import install_web
 
 
 def install_cors(server: FastAPI, config: Settings) -> None:
@@ -120,3 +121,9 @@ async def health() -> dict[str, str]:
     if info["mydoc"] == "live":
         info["live_clinics"] = "md"
     return info
+
+
+# Mount after the mobile routes so existing bearer clients retain their contract.
+app.state.web = install_web(
+    app, settings.web_demo if settings.web_demo is not None else settings.environment == "local"
+)

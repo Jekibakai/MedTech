@@ -4,6 +4,7 @@
 !main.py
 !app/
 !app/**/*.py
+!app/web/migrations/*.sql
 !docs/api/openapi.yaml
 .env*
 **/.env*

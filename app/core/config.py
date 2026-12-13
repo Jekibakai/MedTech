@@ -38,6 +38,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     environment: str = "local"
+    web_demo: bool | None = None
     log_level: str = "INFO"
 
     panel_origin: str = ""

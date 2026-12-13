@@ -1,0 +1,170 @@
+"""Изолированная демонстрационная МИС и транзакция веб-кабинета."""
+
+import asyncio
+import json
+import secrets
+import sqlite3
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Annotated
+from uuid import uuid4
+
+from fastapi import Depends, HTTPException, Request
+
+from app.integrations.mydoc.client import InvalidCredentialsError
+from app.integrations.mydoc.fake import FakeMyDocClient
+from app.integrations.mydoc.fake.patient import PATIENT_FEATURES
+from app.integrations.mydoc.fake.store import ALMATY
+from app.integrations.mydoc.models import Booking, Slot
+from app.services.auth import Sessions
+
+EXTRA = ("nurlan", "dina", "arman", "madina")
+STAFF = {"registrar", "manager", "helper"}
+PHONES = {
+    "aliya": "+77000000001",
+    "dana": "+77000000002",
+    **{u: f"+770000000{i}" for i, u in enumerate(EXTRA, 71)},
+}
+FEATURES = {
+    "patient": {
+        "W01": "booking",
+        "W02": "documents",
+        "W03": "booking",
+        "W04": "visits",
+        "W05": "visits",
+        "W06": "care",
+        "W07": "booking",
+    },
+    "doctor": {"W02": "chart", "W03": "schedule", "W06": "care"},
+    "registrar": {"W01": "requests", "W04": "moves"},
+    "manager": {"W01": "rules", "W03": "demand"},
+    "helper": {"W05": "grants"},
+}
+
+
+def fixtures() -> FakeMyDocClient:
+    from app.web import booking, clinical, travel
+
+    client = FakeMyDocClient.with_visits()
+    client.now = datetime(2026, 12, 16, 10, 40, tzinfo=ALMATY)
+    for user in EXTRA:
+        client.accounts[PHONES[user]] = (user, f"{user}-demo")
+        client.grants[user] = {"patient": {"arai-center": PATIENT_FEATURES}}
+    slot = Slot(
+        "s-arai-1223-1000",
+        "arai",
+        "arai-center",
+        "dana",
+        "arai-therapist",
+        client.now.replace(day=23, minute=0),
+        30,
+        next(s.price for s in client.services if s.id == "arai-therapist"),
+    )
+    client.slots.append(slot)
+    client.taken.add(slot.id)
+    client.bookings.append(Booking("demo-control-23", slot, "aliya", "confirmed", "control"))
+    clinical.seed_clinical(client)
+    booking.seed(client)
+    travel.seed(client)
+    return client
+
+
+class Workspace:
+    """One worker. Reset SQLite and the fake data source together."""
+
+    def __init__(self, gateway, demo: bool):
+        self.gateway = gateway
+        self.demo = demo
+        self.sessions = Sessions(access_ttl=3600, refresh_ttl=3600)
+        self.profiles = {}
+        self.lock = asyncio.Lock()
+        self.secret = secrets.token_bytes(32)
+        self.db = sqlite3.connect(":memory:", check_same_thread=False)
+        self.db.row_factory = sqlite3.Row
+        self.db.executescript((Path(__file__).parent / "migrations/001_up.sql").read_text())
+        self.client = fixtures() if demo else gateway.state.mydoc
+
+    def reset(self):
+        self.client = fixtures()
+        self.db.execute("DELETE FROM workflow")
+        self.db.execute("DELETE FROM event")
+        self.db.execute("DELETE FROM operation")
+
+
+@dataclass
+class Context:
+    workspace: Workspace
+    user: str
+    role: str
+    clinic: str
+    branch: str
+    key: str
+    data: dict
+    features: list[str]
+
+    @property
+    def client(self) -> FakeMyDocClient:
+        return self.workspace.client
+
+    @property
+    def now(self) -> datetime:
+        return self.client.now
+
+    async def verify(self, password: str) -> None:
+        try:
+            if (
+                await self.client.authenticate("patient", PHONES.get(self.user, ""), password)
+                == self.user
+            ):
+                return
+        except InvalidCredentialsError:
+            pass
+        raise HTTPException(403, "reauth")
+
+    def notify(self, user: str, kind: str, object_id: str, version: int, path: str):
+        self.workspace.db.execute(
+            "INSERT OR IGNORE INTO event"
+            "(id,clinic,branch,recipient,kind,object,version,path,created)"
+            " VALUES (?,?,?,?,?,?,?,?,?)",
+            (
+                uuid4().hex,
+                self.clinic,
+                self.branch,
+                user,
+                kind,
+                object_id,
+                version,
+                path,
+                self.now.isoformat(),
+            ),
+        )
+
+    def save(self):
+        for module, state in self.data.items():
+            self.workspace.db.execute(
+                """INSERT INTO workflow(clinic,branch,module,payload,author,updated)
+                   VALUES (?,?,?,?,?,?) ON CONFLICT(clinic,branch,module) DO UPDATE SET
+                   payload=excluded.payload,version=version+1,author=excluded.author,
+                   updated=excluded.updated WHERE payload!=excluded.payload""",
+                (
+                    self.clinic,
+                    self.branch,
+                    module,
+                    json.dumps(state, ensure_ascii=False),
+                    self.user,
+                    self.now.isoformat(),
+                ),
+            )
+
+
+def require(ctx: Context, *roles: str):
+    if ctx.role not in roles:
+        raise HTTPException(403, "forbidden")
+
+
+async def current(request: Request) -> Context:
+    return request.state.ctx
+
+
+Web = Annotated[Context, Depends(current)]
