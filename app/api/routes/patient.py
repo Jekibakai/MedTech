@@ -5,13 +5,19 @@ from typing import Annotated
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Query, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, TypeAdapter
 
+from app.ai.factory import build_provider
+from app.ai.providers.base import LLMProvider
 from app.api.dependencies import IdempotencyKey, MyDoc, require_role
 from app.api.errors import ERRORS, error
+from app.core.config import get_settings
+from app.domain.lab_trends import ExplainRequest, LabExplanation, LabSeriesList
 from app.integrations.mydoc.models import Doctor, RequestContext, Service, Slot
 from app.services.doctor import Analysis
+from app.services.lab_trends import LabTrendsService
 from app.services.patient import BookingPreview, Document, Entry, Home, PatientService, Visit
 
 router = APIRouter(prefix="/patient", tags=["Пациент"])
@@ -128,6 +134,31 @@ async def history(ctx: HistoryContext, client: MyDoc, visit_id: str | None = Non
 @router.get("/analyses", operation_id="analyses", response_model=list[Analysis])
 async def analyses(ctx: AnalysesContext, client: MyDoc) -> list[dict]:
     return await client.patient_analyses(ctx)
+
+
+def lab_provider() -> LLMProvider | None:
+    """Модель создаётся только для объяснения с согласием пациента."""
+    return build_provider(get_settings())
+
+
+@router.get("/analyses/series", operation_id="analysisSeries")
+async def analysis_series(
+    ctx: AnalysesContext,
+    client: MyDoc,
+    date_from: date | None = None,
+    date_to: date | None = None,
+) -> LabSeriesList:
+    if date_from and date_to and date_from > date_to:
+        raise RequestValidationError([{"loc": ("query", "date_from"), "msg": "period"}])
+    return await LabTrendsService(client, ctx).series(date_from, date_to)
+
+
+@router.post("/analyses/explain", operation_id="explainAnalysisSeries")
+async def explain_analysis_series(
+    ctx: AnalysesContext, client: MyDoc, body: ExplainRequest
+) -> LabExplanation:
+    factory = lab_provider if get_settings().allow_external_medical_ai else None
+    return await LabTrendsService(client, ctx, factory).explain(body)
 
 
 @router.get("/documents", operation_id="documents")

@@ -19,6 +19,7 @@ from typing import Protocol
 from app.domain import follow_up as care
 from app.domain.digitization import Digitization, ReviewDigitization
 from app.domain.identity import FirstLogin, FirstLoginResult, Profile, ProfileUpdate
+from app.domain.lab_trends import LabValues
 from app.domain.opinions import (
     Opinion,
     OpinionAnswer,
@@ -215,6 +216,10 @@ class MyDocClient(
     async def patient_history(self, ctx: RequestContext) -> list[dict]: ...
 
     async def patient_analyses(self, ctx: RequestContext) -> list[dict]: ...
+
+    async def patient_lab_values(self, ctx: RequestContext) -> LabValues:
+        """Показатели из отчётов лабораторий клиники (6.5), права — как у analyses."""
+        ...
 
     async def patient_documents(self, ctx: RequestContext) -> list[dict]: ...
 
