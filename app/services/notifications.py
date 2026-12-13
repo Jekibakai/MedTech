@@ -13,7 +13,7 @@ from app.integrations.mydoc.client import AccessDeniedError, MyDocError, MyDocVa
 from app.integrations.mydoc.models import RequestContext
 from app.integrations.notifications import Delivery
 from app.services.auth import Sessions, select_context
-from app.services.waitlist import WaitingList
+from app.services.wait_offers import WaitingList
 
 Channel = Literal["off", "whatsapp", "push"]
 

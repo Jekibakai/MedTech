@@ -2152,6 +2152,110 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/patient/waitlist": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Мои записи в листе ожидания
+         * @description Записи пациента в выбранном филиале. При каждом запросе шлюз ищет в МИС время раньше текущей записи и отдаёт его первому подходящему в очереди (не обязательно тому, кто спросил). Предложение действует до `offer.expires_at`. Очередь — служебные данные шлюза в памяти (Q-13, Q-26). Приложение показывает нейтральное уведомление «Появилось более раннее время для записи».
+         */
+        get: operations["waitlist"];
+        put?: never;
+        /**
+         * Встать в лист ожидания
+         * @description Только для своей будущей записи этого филиала, которую можно перенести. Одна запись очереди на визит: повтор с другим ключом возвращает её же. Прежний визит не меняется.
+         */
+        post: operations["joinWaitlist"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/patient/waitlist/{entry_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Выйти из листа
+         * @description Активное предложение уходит следующему в очереди. Визит не меняется.
+         */
+        delete: operations["leaveWaitlist"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/patient/waitlist/offers/{offer_id}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Согласиться на перенос
+         * @description Шлюз перепроверяет время и просит МИС перенести визит по ключу пациента. Время заняли — 409 `slot_taken`, прежняя запись сохраняется, пациент остаётся в очереди. Срок истёк — 409 `state_conflict`. После обрыва повторите с тем же ключом: шлюз сначала спросит статус операции в МИС.
+         */
+        post: operations["acceptWaitlistOffer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/patient/waitlist/offers/{offer_id}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Оставить прежнее время
+         * @description Это время пациенту больше не предлагается и уходит следующему; пациент остаётся в очереди.
+         */
+        post: operations["declineWaitlistOffer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/patient/tasks/{task_id}/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Где сдать контрольный анализ в клинике контекста
+         * @description Контрольный анализ (6.6). Вызывайте в контексте каждой клиники, где у пациента есть право записи: филиалы, цены и ближайшее время этой клиники. Назначение может быть из другой клиники — из него берётся только услуга; замена — по коду каталога МИС, не по названию. Нет данных, результат уже подан или назначение не требует результата — пустой список. Запись — `POST /patient/bookings/confirm` в контексте выбранного филиала (время перепроверяется).
+         */
+        get: operations["taskServiceOptions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/patient/family": {
         parameters: {
             query?: never;
@@ -2159,8 +2263,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Family Profiles */
-        get: operations["familyProfiles"];
+        /**
+         * Дети и права представителя
+         * @description Дети, чьим законным представителем МИС считает пользователя (6.7). У неподтверждённых — пустой `clinics`: открыть их данные нельзя («права ожидают подтверждения в клинике»). Чтобы действовать за ребёнка, приложение добавляет заголовок **`X-Patient-Id: <id ребёнка>`** к обычным запросам пациента вместе с `X-Role`, `X-Clinic-Id`, `X-Branch-Id` клиники ребёнка. Шлюз на каждом запросе проверяет связь и права ребёнка в МИС; функции — пересечение прав ребёнка и разрешённого представителю (`branches[].features`). В режиме ребёнка доступны только запись, визиты, история, анализы, документы, план лечения, напоминания и лист ожидания; остальное — 403. «Нет связи» и «не подтверждена» дают одинаковый 403. Этот метод с `X-Patient-Id` — тоже 403. Живой MyDoc связей не отдаёт (Q-28) — список пуст.
+         */
+        get: operations["family"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2242,112 +2349,6 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        /** ChildSummary */
-        ChildSummary: {
-            /** Appointments */
-            appointments: components["schemas"]["Visit"][];
-            /** Documents */
-            documents: components["schemas"]["Document"][];
-            /** Slots */
-            slots: components["schemas"]["BookingPreview"][];
-        };
-        /** FamilyProfile */
-        FamilyProfile: {
-            /** Id */
-            id: string;
-            /** Name */
-            name: string;
-            /** Verified */
-            verified: boolean;
-        };
-        /** WaitStatus */
-        WaitStatus: {
-            /** Joined */
-            joined: boolean;
-            /** Slot Id */
-            slot_id?: string | null;
-            /**
-             * Seconds Left
-             * @default 0
-             */
-            seconds_left: number;
-        };
-        /** WaitChoice */
-        WaitChoice: {
-            /** Join */
-            join: boolean;
-            /** Original Slot Id */
-            original_slot_id: string;
-        };
-        /** SharedFile */
-        SharedFile: {
-            /** Name */
-            name: string;
-            /**
-             * Date
-             * Format: date
-             */
-            date: string;
-            /** Media Type */
-            media_type: string;
-            /** Opened At */
-            opened_at: string | null;
-        };
-        /** Options */
-        Options: {
-            /**
-             * Channel
-             * @enum {string}
-             */
-            channel: "off" | "whatsapp" | "push";
-            /** Whatsapp */
-            whatsapp: boolean;
-            /** Push */
-            push: boolean;
-        };
-        /** Preference */
-        Preference: {
-            /**
-             * Channel
-             * @enum {string}
-             */
-            channel: "off" | "whatsapp" | "push";
-            /** Push Token */
-            push_token?: string | null;
-            /**
-             * Language
-             * @default ru
-             * @enum {string}
-             */
-            language: "ru" | "kk";
-        };
-        /** Organize */
-        Organize: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            action: "organize";
-            /** Question Id */
-            question_id: string;
-            /**
-             * Operation
-             * @enum {string}
-             */
-            operation: "primary" | "up" | "down" | "delete";
-            /** Expected Version */
-            expected_version: number;
-        };
-        /** Estimate */
-        Estimate: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            action: "estimate";
-            /** Minutes Until Free */
-            minutes_until_free: number;
-        };
         Access: {
             user_id: string;
             roles: components["schemas"]["RoleAccess"][];
@@ -2436,6 +2437,8 @@ export interface components {
              *     ]
              */
             features: string[];
+            /** @description Представитель, если открыт профиль ребёнка (заголовок X-Patient-Id, 6.7); тогда user_id — ребёнок. */
+            acting_user_id?: string | null;
         };
         /** @enum {string} */
         Role: "patient" | "doctor";
@@ -2948,6 +2951,8 @@ export interface components {
         };
         ServiceOption: {
             clinic_id: string;
+            /** @description Название клиники */
+            clinic: string;
             branch_id: string;
             branch: string;
             address: string;
@@ -3908,6 +3913,176 @@ export interface components {
             fee: string;
             hours: number;
         };
+        JoinWaitlist: {
+            visit_id: string;
+            /**
+             * @description Подойдёт любой врач этой услуги в филиале
+             * @default false
+             */
+            any_doctor: boolean;
+        };
+        /** @description Более раннее время. Прежняя запись действует, пока МИС не подтвердит перенос. */
+        WaitlistOffer: {
+            id: string;
+            slot_id: string;
+            /** Format: date-time */
+            start: string;
+            doctor_id: string;
+            doctor: string;
+            /**
+             * Format: date-time
+             * @description До этого времени можно согласиться
+             */
+            expires_at: string;
+            /** @enum {string} */
+            status: "active" | "accepted" | "declined" | "expired" | "taken";
+        };
+        WaitlistEntry: {
+            id: string;
+            visit_id: string;
+            clinic_id: string;
+            branch_id: string;
+            service_id: string;
+            doctor_id: string;
+            any_doctor: boolean;
+            /**
+             * Format: date-time
+             * @description Время текущей записи
+             */
+            current_start: string;
+            /** Format: date-time */
+            created_at: string;
+            /** @enum {string} */
+            status: "waiting" | "offered" | "accepted" | "cancelled" | "closed";
+            offer?: components["schemas"]["WaitlistOffer"] | null;
+        };
+        FamilyBranch: {
+            id: string;
+            name: string;
+            address: string;
+            /** @description Функции ребёнка, разрешённые представителю */
+            features: string[];
+        };
+        FamilyClinic: {
+            id: string;
+            name: string;
+            branches: components["schemas"]["FamilyBranch"][];
+        };
+        FamilyMember: {
+            /** @description Значение для заголовка X-Patient-Id */
+            id: string;
+            name: string;
+            birth_year: number;
+            /** @description Права представителя подтверждены клиникой */
+            verified: boolean;
+            clinics: components["schemas"]["FamilyClinic"][];
+        };
+        /** ChildSummary */
+        ChildSummary: {
+            /** Appointments */
+            appointments: components["schemas"]["Visit"][];
+            /** Documents */
+            documents: components["schemas"]["Document"][];
+            /** Slots */
+            slots: components["schemas"]["BookingPreview"][];
+        };
+        /** FamilyProfile */
+        FamilyProfile: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Verified */
+            verified: boolean;
+        };
+        /** WaitStatus */
+        WaitStatus: {
+            /** Joined */
+            joined: boolean;
+            /** Slot Id */
+            slot_id?: string | null;
+            /**
+             * Seconds Left
+             * @default 0
+             */
+            seconds_left: number;
+        };
+        /** WaitChoice */
+        WaitChoice: {
+            /** Join */
+            join: boolean;
+            /** Original Slot Id */
+            original_slot_id: string;
+        };
+        /** SharedFile */
+        SharedFile: {
+            /** Name */
+            name: string;
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Media Type */
+            media_type: string;
+            /** Opened At */
+            opened_at: string | null;
+        };
+        /** Options */
+        Options: {
+            /**
+             * Channel
+             * @enum {string}
+             */
+            channel: "off" | "whatsapp" | "push";
+            /** Whatsapp */
+            whatsapp: boolean;
+            /** Push */
+            push: boolean;
+        };
+        /** Preference */
+        Preference: {
+            /**
+             * Channel
+             * @enum {string}
+             */
+            channel: "off" | "whatsapp" | "push";
+            /** Push Token */
+            push_token?: string | null;
+            /**
+             * Language
+             * @default ru
+             * @enum {string}
+             */
+            language: "ru" | "kk";
+        };
+        /** Organize */
+        Organize: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            action: "organize";
+            /** Question Id */
+            question_id: string;
+            /**
+             * Operation
+             * @enum {string}
+             */
+            operation: "primary" | "up" | "down" | "delete";
+            /** Expected Version */
+            expected_version: number;
+        };
+        /** Estimate */
+        Estimate: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            action: "estimate";
+            /** Minutes Until Free */
+            minutes_until_free: number;
+        };
     };
     responses: {
         /** @description Размер аудио превышает 10 МиБ. */
@@ -4117,6 +4292,8 @@ export interface components {
         };
     };
     parameters: {
+        WaitlistEntryId: string;
+        WaitlistOfferId: string;
         PatientSearch: string;
         PatientServiceId: string;
         PatientDoctorId: string;
@@ -9035,7 +9212,7 @@ export interface operations {
             503: components["responses"]["Unavailable"];
         };
     };
-    familyProfiles: {
+    waitlist: {
         parameters: {
             query?: never;
             header: {
@@ -9051,13 +9228,220 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Successful Response */
+            /** @description Успешный ответ */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["FamilyProfile"][];
+                    "application/json": components["schemas"]["WaitlistEntry"][];
+                };
+            };
+            401: components["responses"]["Expired"];
+            403: components["responses"]["Denied"];
+            422: components["responses"]["Validation"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    joinWaitlist: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Уникальный ключ одного действия. Сохраните при повторе. При изменении запроса используйте новый ключ (иначе 422). */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @example patient */
+                "X-Role": components["parameters"]["Role"];
+                /** @example arai */
+                "X-Clinic-Id": components["parameters"]["ClinicId"];
+                /** @example arai-center */
+                "X-Branch-Id": components["parameters"]["BranchId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JoinWaitlist"];
+            };
+        };
+        responses: {
+            /** @description Успешный ответ */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WaitlistEntry"];
+                };
+            };
+            401: components["responses"]["Expired"];
+            403: components["responses"]["Denied"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["CareConflict"];
+            422: components["responses"]["Validation"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    leaveWaitlist: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @example patient */
+                "X-Role": components["parameters"]["Role"];
+                /** @example arai */
+                "X-Clinic-Id": components["parameters"]["ClinicId"];
+                /** @example arai-center */
+                "X-Branch-Id": components["parameters"]["BranchId"];
+            };
+            path: {
+                entry_id: components["parameters"]["WaitlistEntryId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Пациент вышел из листа ожидания */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Expired"];
+            403: components["responses"]["Denied"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["Validation"];
+        };
+    };
+    acceptWaitlistOffer: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Уникальный ключ одного действия. Сохраните при повторе. При изменении запроса используйте новый ключ (иначе 422). */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @example patient */
+                "X-Role": components["parameters"]["Role"];
+                /** @example arai */
+                "X-Clinic-Id": components["parameters"]["ClinicId"];
+                /** @example arai-center */
+                "X-Branch-Id": components["parameters"]["BranchId"];
+            };
+            path: {
+                offer_id: components["parameters"]["WaitlistOfferId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Визит перенесён */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Visit"];
+                };
+            };
+            401: components["responses"]["Expired"];
+            403: components["responses"]["Denied"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["SlotTaken"];
+            422: components["responses"]["Validation"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    declineWaitlistOffer: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @example patient */
+                "X-Role": components["parameters"]["Role"];
+                /** @example arai */
+                "X-Clinic-Id": components["parameters"]["ClinicId"];
+                /** @example arai-center */
+                "X-Branch-Id": components["parameters"]["BranchId"];
+            };
+            path: {
+                offer_id: components["parameters"]["WaitlistOfferId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Успешный ответ */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WaitlistEntry"];
+                };
+            };
+            401: components["responses"]["Expired"];
+            403: components["responses"]["Denied"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["CareConflict"];
+            422: components["responses"]["Validation"];
+        };
+    };
+    taskServiceOptions: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @example patient */
+                "X-Role": components["parameters"]["Role"];
+                /** @example arai */
+                "X-Clinic-Id": components["parameters"]["ClinicId"];
+                /** @example arai-center */
+                "X-Branch-Id": components["parameters"]["BranchId"];
+            };
+            path: {
+                task_id: components["parameters"]["CarePathTaskId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Успешный ответ */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceOption"][];
+                };
+            };
+            401: components["responses"]["Expired"];
+            403: components["responses"]["Denied"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["CareConflict"];
+            422: components["responses"]["Validation"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    family: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @example patient */
+                "X-Role": components["parameters"]["Role"];
+                /** @example arai */
+                "X-Clinic-Id": components["parameters"]["ClinicId"];
+                /** @example arai-center */
+                "X-Branch-Id": components["parameters"]["BranchId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Успешный ответ */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FamilyMember"][];
                 };
             };
             401: components["responses"]["Expired"];

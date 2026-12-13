@@ -38,6 +38,7 @@ from app.integrations.mydoc.models import (
     ContextOverview,
     Doctor,
     FamilyProfile,
+    Guardianship,
     RequestContext,
     Role,
     Service,
@@ -144,6 +145,10 @@ class MyDocClient(
     async def update_profile(self, ctx: RequestContext, cmd: ProfileUpdate) -> Profile: ...
 
     async def access(self, user_id: str) -> Access: ...
+
+    async def guardianships(self, user_id: str) -> list[Guardianship]:
+        """Дети, чьим законным представителем МИС считает пользователя (6.7, Q-28)."""
+        ...
 
     async def context_overview(self, context: RequestContext) -> ContextOverview: ...
 
@@ -332,6 +337,12 @@ class MyDocClient(
     async def care_status(
         self, ctx: RequestContext, key: str, fingerprint: str | None = None
     ) -> care.Receipt | None: ...
+
+    async def care_task_options(
+        self, ctx: RequestContext, task_id: str
+    ) -> list[care.ServiceOption]:
+        """Где сдать контрольный анализ (6.6) в клинике контекста: филиалы, цены, время."""
+        ...
 
     async def apply_care(
         self, ctx: RequestContext, key: str, target: str, command: care.Command

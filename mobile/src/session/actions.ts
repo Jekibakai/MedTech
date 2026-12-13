@@ -9,6 +9,7 @@ import {
   type SelectedContext,
   type Tokens,
   endSession,
+  getSession,
   listContexts,
   restoreSession,
   setContext,
@@ -69,8 +70,13 @@ export async function signOut(): Promise<void> {
  * Ошибка (нет прав, нет связи с МИС) пробрасывается — прежний контекст остаётся.
  */
 export async function switchContext(next: SelectedContext): Promise<void> {
+  const session = getSession();
+  if (session.status !== 'signedIn') return;
+  // Свой профиль — собственный ID (сервер не подставит ребёнка), профиль ребёнка — его ID.
+  const patientId = next.child?.id ?? session.access.user_id;
   await unwrap(api.GET('/api/v1/context/current', {
     params: { header: { 'X-Role': next.role, 'X-Clinic-Id': next.clinicId, 'X-Branch-Id': next.branchId } },
+    headers: { 'X-Patient-Id': patientId },
   }));
   await setContext(next);
 }

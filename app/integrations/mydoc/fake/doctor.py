@@ -52,7 +52,7 @@ def demo_doctors() -> list[Doctor]:
     ]
 
 
-PATIENT_NAMES = {"amina": "Амина", "aliya": "Алия", "dana": "Дана Омарова"}
+PATIENT_NAMES = {"aliya": "Алия", "dana": "Дана Омарова", "amina": "Амина", "arman": "Арман"}
 # Материалы двух вымышленных исследований привязаны к визитам, а не к роли в шлюзе.
 STUDIES = {
     "visit-past-s-arai-1216-1030": ("Анализ крови", "Гемоглобин 132 г/л"),
@@ -187,12 +187,6 @@ class DoctorCabinet:
         visit = self._visit(visit_id)
         if status not in self._allowed(visit):
             raise InvalidVisitTransitionError
-        if status == "completed":
-            from .care_store import Participants
-
-            record = self.store.support.records.get((visit.id, Participants.of(visit)))
-            if record and any(q.outcome == "open" for q in record.questions):
-                raise InvalidVisitTransitionError
         self.store.support.events.setdefault(visit.id, {})[status] = self.store.now
         changed = replace(visit, status=status)
         result = self._appointment(changed.slot, changed)

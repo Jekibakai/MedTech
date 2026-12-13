@@ -27,6 +27,7 @@ from app.integrations.mydoc.models import (
     ContextOverview,
     Doctor,
     FamilyProfile,
+    Guardianship,
     RequestContext,
     Role,
     RoleAccess,
@@ -171,6 +172,10 @@ class FakeMyDocClient(
         if not roles:
             raise AccessDeniedError
         return Access(user_id, tuple(roles))
+
+    @mis_call
+    async def guardianships(self, user_id: str) -> list[Guardianship]:
+        return list(self.guardians.get(user_id, ()))
 
     @mis_call
     async def context_overview(self, context: RequestContext) -> ContextOverview:
@@ -617,6 +622,12 @@ class FakeMyDocClient(
         self, ctx: RequestContext, key: str, fingerprint: str | None = None
     ) -> care.Receipt | None:
         return CareCabinet(self, ctx).status(key, fingerprint)
+
+    @mis_call
+    async def care_task_options(
+        self, ctx: RequestContext, task_id: str
+    ) -> list[care.ServiceOption]:
+        return CareCabinet(self, ctx).control_options(task_id)
 
     @mis_call
     async def apply_care(

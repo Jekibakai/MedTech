@@ -1,150 +1,255 @@
-"""Очередь предложений. Место остаётся свободным в МИС до подтверждения переноса."""
+"""Лист ожидания (6.3): очередь на шлюзе, время и перенос — только из МИС.
 
-import asyncio
+В MyDoc нет листа ожидания и события «освободилось место» (Q-26), поэтому очередь — служебные
+данные шлюза в памяти процесса (Q-13): ID визита, слота, услуги и врача, без медданных.
+Освободившееся время находим при каждом обращении к очереди: ищем окна раньше текущей записи
+и отдаём каждое первому подходящему в очереди. Так одинаково работают демо-МИС и живой MyDoc.
+Перенос делает МИС по ключу пациента; прежняя запись действует, пока МИС его не подтвердит.
+"""
+
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from time import monotonic
+from datetime import datetime, timedelta
+from itertools import count
+from uuid import uuid4
+from zoneinfo import ZoneInfo
 
-from pydantic import BaseModel
-
+from app.domain import waitlist as w
 from app.integrations.mydoc.client import (
-    AccessDeniedError,
     MyDocClient,
-    MyDocError,
+    MyDocValidationError,
     NotFoundError,
+    SlotTakenError,
     StateConflictError,
 )
 from app.integrations.mydoc.models import RequestContext
-from app.services.auth import select_context
-from app.services.patient import PatientService
+from app.services.patient import PatientService, Visit
+
+ALMATY = ZoneInfo("Asia/Almaty")
+# Сколько ближайших окон смотреть на одну запись очереди за одно обращение.
+MAX_CANDIDATES = 10
+# Не больше активных записей в очереди на пациента и клинику: каждая — запросы к МИС.
+MAX_ACTIVE_ENTRIES = 5
 
 
-class WaitStatus(BaseModel):
-    joined: bool
-    slot_id: str | None = None
-    seconds_left: int = 0
-
-
-class WaitChoice(BaseModel):
-    join: bool
-    original_slot_id: str
+def _now() -> datetime:
+    return datetime.now(ALMATY)
 
 
 @dataclass
-class Entry:
-    original: str
-    offer: str | None = None
-    expires: float = 0
-    skipped: set[str] = field(default_factory=set)
+class WaitlistStore:
+    ttl: timedelta = timedelta(minutes=30)
+    clock: Callable[[], datetime] = _now
+    entries: dict[str, w.Entry] = field(default_factory=dict)
+    joins: dict[tuple[str, str], tuple[tuple[str, bool], str]] = field(default_factory=dict)
+    accepts: dict[tuple[str, str], str] = field(default_factory=dict)
+    seq: count = field(default_factory=lambda: count(1))
 
 
-class WaitingList:
-    def __init__(self):
-        self.entries: dict[tuple[str, str, str, str], Entry] = {}
-        self.lock = asyncio.Lock()
-        # Для отчёта Angime: какие освободившиеся места предлагались и какие заняли из листа.
-        self.offered: set[tuple[str, str, str]] = set()
-        self.refilled: set[tuple[str, str, str]] = set()
+@dataclass
+class WaitlistService:
+    client: MyDocClient
+    ctx: RequestContext
+    store: WaitlistStore
 
-    def accepted(self, ctx: RequestContext, visit_id: str, slot_id: str) -> None:
-        """Перенос подтверждён МИС на предложенное из листа место."""
-        k = (ctx.user_id, ctx.clinic_id, ctx.branch_id, visit_id)
-        entry = self.entries.get(k)
-        if entry and entry.offer == slot_id:
-            self.refilled.add((ctx.clinic_id, ctx.branch_id, slot_id))
-            self.entries.pop(k, None)
+    @property
+    def patient(self) -> PatientService:
+        return PatientService(self.client, self.ctx)
 
-    def counts(self, clinic: str, branch: str) -> tuple[int, int]:
-        def mine(items: set[tuple[str, str, str]]) -> int:
-            return sum(item[:2] == (clinic, branch) for item in items)
+    def _own(self, entry: w.Entry) -> bool:
+        return (
+            entry.patient_id == self.ctx.user_id
+            and entry.clinic_id == self.ctx.clinic_id
+            and entry.branch_id == self.ctx.branch_id
+        )
 
-        return mine(self.offered), mine(self.refilled)
+    def _mine(self) -> list[w.Entry]:
+        return [e for e in self.store.entries.values() if self._own(e)]
 
-    async def _candidates(
-        self, client: MyDocClient, ctx: RequestContext, visit_id: str, original: str
-    ):
-        if ctx.role != "patient" or not {"visits", "booking"}.issubset(ctx.features):
-            raise AccessDeniedError
-        booking = await client.patient_visit(ctx, visit_id)
-        slot = booking.slot
-        if (booking.patient_id, slot.clinic_id, slot.branch_id) != (
-            ctx.user_id,
-            ctx.clinic_id,
-            ctx.branch_id,
-        ):
-            raise AccessDeniedError
-        if slot.id != original or not (await client.visit_options(ctx, booking)).can_reschedule:
+    def _by_offer(self, offer_id: str) -> w.Entry:
+        for entry in self._mine():
+            if entry.offer and entry.offer.id == offer_id:
+                return entry
+        raise NotFoundError
+
+    async def join(self, cmd: w.JoinWaitlist, key: str) -> w.WaitlistEntry:
+        fingerprint = (cmd.visit_id, cmd.any_doctor)
+        known = self.store.joins.get((self.ctx.user_id, key))
+        if known:
+            if known[0] != fingerprint:
+                raise MyDocValidationError
+            return await self.list_one(known[1])
+        booking = await self.client.patient_visit(self.ctx, cmd.visit_id)
+        options = await self.client.visit_options(self.ctx, booking)
+        if booking.slot.branch_id != self.ctx.branch_id:
+            raise NotFoundError
+        if booking.status == "cancelled" or not options.upcoming or not options.can_reschedule:
             raise StateConflictError
-        service = PatientService(client, ctx)
-        available = await service.slots(
-            slot.service_id, slot.doctor_id, client.now.date(), slot.start.date()
+        current = next(
+            (e for e in self._mine() if e.visit_id == booking.id and e.status in w.ACTIVE), None
         )
-        return [
-            s.id
-            for s in sorted(available, key=lambda s: s.start)
-            if s.id != original
-            and client.now < s.start < slot.start
-            and (s.clinic_id, s.branch_id, s.doctor_id, s.service_id)
-            == (slot.clinic_id, slot.branch_id, slot.doctor_id, slot.service_id)
-        ]
-
-    def _assign(self, k, candidates):
-        entry = self.entries[k]
-        now = monotonic()
-        if entry.offer and now >= entry.expires:
-            entry.skipped.add(entry.offer)
-            entry.offer = None
-        if entry.offer not in candidates:
-            entry.offer = None
-        if not entry.offer:
-            offered = {
-                e.offer for key, e in self.entries.items() if key[1:3] == k[1:3] and e.expires > now
-            }
-            entry.offer = next(
-                (s for s in candidates if s not in offered and s not in entry.skipped), None
+        if current is None:
+            if sum(e.status in w.ACTIVE for e in self._mine()) >= MAX_ACTIVE_ENTRIES:
+                raise StateConflictError
+            current = w.Entry(
+                id=uuid4().hex,
+                seq=next(self.store.seq),
+                patient_id=self.ctx.user_id,
+                clinic_id=self.ctx.clinic_id,
+                branch_id=self.ctx.branch_id,
+                visit_id=booking.id,
+                service_id=booking.slot.service_id,
+                doctor_id=booking.slot.doctor_id,
+                any_doctor=cmd.any_doctor,
+                current_start=booking.slot.start,
+                created_at=self.store.clock(),
             )
-            entry.expires = now + 600 if entry.offer else 0
-            if entry.offer:
-                self.offered.add((k[1], k[2], entry.offer))
-        return WaitStatus(
-            joined=True, slot_id=entry.offer, seconds_left=max(0, int(entry.expires - now))
+            self.store.entries[current.id] = current
+        self.store.joins[self.ctx.user_id, key] = (fingerprint, current.id)
+        return await self.list_one(current.id)
+
+    async def list_one(self, entry_id: str) -> w.WaitlistEntry:
+        for item in await self.entries():
+            if item.id == entry_id:
+                return item
+        raise NotFoundError
+
+    async def entries(self) -> list[w.WaitlistEntry]:
+        await self.refresh()
+        mine = sorted(self._mine(), key=lambda e: e.seq)
+        return [await self._view(e) for e in mine if e.status != "cancelled"]
+
+    async def refresh(self) -> None:
+        now = self.store.clock()
+        w.expire(self.store.entries.values(), now)
+        for entry in self._mine():
+            if entry.status in w.ACTIVE:
+                await self._sync_visit(entry)
+            if entry.status == "offered" and entry.offer:
+                if await self.client.get_slot(entry.offer.slot_id) is None:
+                    w.release(entry, "taken")
+        for entry in self._mine():
+            if entry.status == "waiting":
+                for slot in await self._candidates(entry, now):
+                    target = w.pick(self.store.entries.values(), slot)
+                    if target is not None:
+                        w.make_offer(target, slot, uuid4().hex, now, self.store.ttl)
+                    if entry.status != "waiting":
+                        break
+
+    async def _sync_visit(self, entry: w.Entry) -> None:
+        """Визит отменён, перенесён без очереди или уже прошёл — запись в очереди закрыта."""
+        try:
+            booking = await self.client.patient_visit(self.ctx, entry.visit_id)
+        except NotFoundError:
+            w.close(entry, "closed")
+            return
+        options = await self.client.visit_options(self.ctx, booking)
+        if (
+            booking.status == "cancelled"
+            or booking.slot.start != entry.current_start
+            or not options.upcoming
+            or not options.can_reschedule
+        ):
+            w.close(entry, "closed")
+
+    async def _candidates(self, entry: w.Entry, now: datetime) -> list[w.Candidate]:
+        start = now.astimezone(ALMATY).date()
+        end = entry.current_start.astimezone(ALMATY).date()
+        if entry.any_doctor:
+            doctors = [d.id for d in await self.client.patient_doctors(self.ctx, entry.service_id)]
+        else:
+            doctors = [entry.doctor_id]
+        found = []
+        for doctor_id in doctors:
+            for slot in await self.patient.slots(entry.service_id, doctor_id, start, end):
+                candidate = w.Candidate(
+                    slot.id, slot.clinic_id, slot.branch_id, slot.service_id, slot.doctor_id,
+                    slot.start,
+                )  # fmt: skip
+                if slot.start > now and w.matches(entry, candidate):
+                    found.append(candidate)
+        return sorted(found, key=lambda c: c.start)[:MAX_CANDIDATES]
+
+    async def _view(self, entry: w.Entry) -> w.WaitlistEntry:
+        offer = None
+        if entry.offer and entry.status in ("offered", "accepted"):
+            try:
+                doctor_name = (await self.client.get_doctor(entry.offer.doctor_id)).name
+            except NotFoundError:
+                doctor_name = ""
+            offer = w.WaitlistOffer(
+                id=entry.offer.id,
+                slot_id=entry.offer.slot_id,
+                start=entry.offer.start,
+                doctor_id=entry.offer.doctor_id,
+                doctor=doctor_name,
+                expires_at=entry.offer.expires_at,
+                status=entry.offer.status,
+            )
+        return w.WaitlistEntry(
+            id=entry.id,
+            visit_id=entry.visit_id,
+            clinic_id=entry.clinic_id,
+            branch_id=entry.branch_id,
+            service_id=entry.service_id,
+            doctor_id=entry.doctor_id,
+            any_doctor=entry.any_doctor,
+            current_start=entry.current_start,
+            created_at=entry.created_at,
+            status=entry.status,
+            offer=offer,
         )
 
-    async def status(self, client, ctx, visit_id, choice: WaitChoice | None = None):
-        k = (ctx.user_id, ctx.clinic_id, ctx.branch_id, visit_id)
-        async with self.lock:
-            old = self.entries.get(k)
-            if choice and not choice.join:
-                if old and old.original != choice.original_slot_id:
-                    raise StateConflictError
-                self.entries.pop(k, None)
-                return WaitStatus(joined=False)
-            if not old and not choice:
-                return WaitStatus(joined=False)
-            original = choice.original_slot_id if choice else old.original
-            try:
-                candidates = await self._candidates(client, ctx, visit_id, original)
-            except (AccessDeniedError, NotFoundError, StateConflictError):
-                if old and old.original == original:
-                    self.entries.pop(k, None)
-                raise
-            if not old or old.original != original:
-                self.entries[k] = Entry(original)
-            return self._assign(k, candidates)
+    async def leave(self, entry_id: str) -> None:
+        entry = self.store.entries.get(entry_id)
+        if entry is None or not self._own(entry):
+            raise NotFoundError
+        if entry.status in w.ACTIVE:
+            w.close(entry, "cancelled")
 
-    async def refresh(self, client):
-        # Не держим блокировку во время фоновых запросов к МИС.
-        for k, entry in list(self.entries.items()):
-            user, clinic, branch, visit_id = k
-            try:
-                ctx = select_context(await client.access(user), "patient", clinic, branch)
-                candidates = await self._candidates(client, ctx, visit_id, entry.original)
-            except (AccessDeniedError, NotFoundError, StateConflictError):
-                candidates = None
-            except MyDocError:
-                continue
-            async with self.lock:
-                if self.entries.get(k) is entry:
-                    if candidates is None:
-                        del self.entries[k]
-                    else:
-                        self._assign(k, candidates)
+    async def decline(self, offer_id: str) -> w.WaitlistEntry:
+        entry = self._by_offer(offer_id)
+        if entry.offer is not None and entry.offer.status == "declined":
+            return await self.list_one(entry.id)  # повтор после потерянного ответа
+        if entry.status != "offered" or entry.offer is None or entry.offer.status != "active":
+            raise StateConflictError
+        w.release(entry, "declined")
+        return await self.list_one(entry.id)
+
+    async def accept(self, offer_id: str, key: str) -> Visit:
+        """Согласие на перенос. Ключ остаётся при обрыве: повтор сначала спросит статус в МИС."""
+        entry = self._by_offer(offer_id)
+        offer = entry.offer
+        if offer is None:
+            raise NotFoundError
+        known = self.store.accepts.get((self.ctx.user_id, key))
+        if known is not None and known != offer_id:
+            raise MyDocValidationError
+        now = self.store.clock()
+        if known == offer_id:
+            # Повтор после обрыва: сначала статус в МИС по тому же ключу, даже если срок истёк.
+            visit = await self.patient.change_visit(entry.visit_id, key, offer.slot_id)
+            # МИС подтвердила перенос по ключу — фиксируем, даже если срок ответа уже вышел.
+            offer.status = "accepted"
+            entry.status = "accepted"
+            return visit
+        w.expire([entry], now)
+        if entry.status == "offered" and offer.status == "active":
+            # Визит могли отменить или перенести в обход очереди — тогда предложение не действует.
+            await self._sync_visit(entry)
+        if (
+            entry.status != "offered"
+            or offer.status != "active"
+            or offer.start >= entry.current_start
+        ):
+            raise StateConflictError
+        self.store.accepts[self.ctx.user_id, key] = offer_id
+        try:
+            visit = await self.patient.change_visit(entry.visit_id, key, offer.slot_id)
+        except SlotTakenError:
+            del self.store.accepts[self.ctx.user_id, key]
+            w.release(entry, "taken")
+            raise
+        w.accept(entry, now)
+        return visit

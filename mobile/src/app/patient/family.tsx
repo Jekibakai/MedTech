@@ -1,141 +1,114 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Ionicons } from '@expo/vector-icons';
+import { useQuery } from '@tanstack/react-query';
+import { router } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { api, unwrap } from '@/api/client';
-import type { components } from '@/api/schema';
-import { formatDate, formatDateTime, formatMoney } from '@/domain/format';
-import { usePatient, type PatientScope, type Visit } from '@/patient/data';
-import { allowedChild, type Child } from '@/patient/extra/family';
-import { sameTerms } from '@/patient/extra/guards';
-import type { Preview } from '@/patient/extra/schedule';
-import { useSafeSubmit } from '@/patient/safeSubmit';
-import { Badge, Chips, LinkCard, QueryState } from '@/patient/ui';
-import { AppText, Button, Card, Notice, Screen } from '@/ui/components';
+import { contextHeaders, usePatient } from '@/patient/data';
+import { childAge, type FamilyMember } from '@/patient/extra/care';
+import { Badge, LinkCard, QueryState } from '@/patient/ui';
+import { switchContext } from '@/session/actions';
+import { type SelectedContext, listContexts, useSession } from '@/session/store';
+import { AppText, Card, Notice, Screen } from '@/ui/components';
 import { errorText } from '@/ui/errorText';
+import { colors } from '@/ui/theme';
 
-const childPath = '/api/v1/patient/family/{child_id}';
-const bookingPath = '/api/v1/patient/family/{child_id}/booking';
-
+/**
+ * Семейный кабинет (6.7): «Я» и дети, на которых у пациента подтверждены права представителя.
+ * Выбор профиля ребёнка — новый контекст: сервер проверяет связь и права ребёнка, кэш очищается,
+ * все экраны работают от имени ребёнка, а в шапке видно, чьи данные открыты.
+ */
 export default function Family() {
+  const { t } = useTranslation();
+  const session = useSession();
   const patient = usePatient();
-  const { t } = useTranslation();
-  const profiles = useQuery({
-    queryKey: ['patient', patient.scope, 'family'],
-    queryFn: () => unwrap(api.GET('/api/v1/patient/family', { params: { header: patient.headers } })),
-    enabled: patient.has('visits'),
-    gcTime: 0,
+  const [error, setError] = useState<unknown>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const own = session.status === 'signedIn'
+    ? listContexts(session.access).find(o => o.role === 'patient')
+    : undefined;
+  // Список детей — всегда от своего имени и в своём контексте (с X-Patient-Id сервер даст 403).
+  const family = useQuery({
+    queryKey: ['patient', 'family', own?.clinicId, own?.branchId],
+    queryFn: () => unwrap(api.GET('/api/v1/patient/family', { params: { header: contextHeaders(own!) } })),
+    enabled: own !== undefined,
   });
-  if (!patient.has('visits')) return <Notice text={t('patient.noAccess')} />;
-  return <Screen>
-    <QueryState query={profiles}>{items =>
-      <Profiles key={patient.scope} items={items} patient={patient} />}
-    </QueryState>
-  </Screen>;
-}
+  if (!own) return <Notice text={t('patient.noAccess')} />;
 
-function Profiles({ items, patient }: { items: Child[]; patient: PatientScope }) {
-  const { t } = useTranslation();
-  const [selected, setSelected] = useState('self');
-  const child = allowedChild(items, selected);
-  return <>
-    <AppText variant="subtitle">{t('extra.switch')}</AppText>
-    <Chips label={t('extra.switch')} value={selected} onChange={setSelected}
-      options={[{ value: 'self', label: t('extra.self') }, ...items.filter(p => p.verified)
-        .map(p => ({ value: p.id, label: p.name }))]} />
-    {child ? <>
-      <Card glow>
-        <AppText variant="title">{child.name}</AppText>
-        <AppText>{patient.current?.clinicName} · {patient.current?.branch.name}</AppText>
-        <Badge text={t('extra.granted')} />
-      </Card>
-      <ChildProfile key={child.id} child={child} patient={patient} />
-      <Button title={t('extra.backSelf')} onPress={() => setSelected('self')} />
-    </> : <>
-      <LinkCard icon="calendar-outline" title={t('extra.bookSelf')} href="/patient/booking" />
-      <LinkCard icon="document-text-outline" title={t('extra.recordsSelf')} href="/patient/records" />
-      {!items.length && <Notice text={t('extra.familyUnavailable')} />}
-      {items.filter(p => !p.verified).map(p => <Card key={p.id}>
-        <AppText>{p.name}</AppText>
-        <AppText muted>{t('extra.pendingRights')}</AppText>
-      </Card>)}
-    </>}
-  </>;
-}
-
-function ChildProfile({ child, patient }: { child: Child; patient: PatientScope }) {
-  const { t } = useTranslation();
-  const cache = useQueryClient();
-  const [selected, select] = useState<Preview>();
-  const [document, open] = useState<string>();
-  const [booked, setBooked] = useState<Visit>();
-  const params = { header: patient.headers, path: { child_id: child.id } };
-  const read = () => unwrap(api.GET(childPath, { params }));
-  const queryKey = ['patient', patient.scope, 'family', child.id];
-  const summary = useQuery({ queryKey, queryFn: read, gcTime: 0, refetchInterval: 30000 });
-  const action = useSafeSubmit<Visit>({
-    status: key => unwrap(api.GET(bookingPath, {
-      params: { ...params, header: { ...params.header, 'Idempotency-Key': key } },
-    })),
-    create: async key => {
-      const current = await read();
-      const fresh = current.slots.find(p => p.slot.id === selected?.slot.id);
-      if (!fresh || !selected || !sameTerms(fresh, selected)) {
-        cache.setQueryData(queryKey, current);
-        throw Error('changed');
-      }
-      return unwrap(api.POST(bookingPath, {
-        params: { ...params, header: { ...params.header, 'Idempotency-Key': key } },
-        body: { slot_id: fresh.slot.id },
-      }));
-    },
-  });
-  async function submit() {
-    const result = await action.submit();
-    if (!result) return;
-    setBooked(result);
-    select(undefined);
-    action.renewKey();
-    void cache.invalidateQueries({ queryKey: ['patient'] });
+  async function choose(id: string, next: SelectedContext) {
+    setBusy(id);
+    setError(null);
+    try {
+      await switchContext(next);
+      router.replace('/patient');
+    } catch (caught) {
+      setError(caught);
+    } finally {
+      setBusy(null);
+    }
   }
-  return <QueryState query={summary}>{data => <>
-    <AppText variant="subtitle">{t('extra.childRecords', { name: child.name })}</AppText>
-    {data.documents.map(doc => <Card key={doc.id}>
-      <LinkCard title={doc.name} icon="document-outline" onPress={() => open(document === doc.id ? undefined : doc.id)}>
-        <AppText muted>{formatDate(doc.date)}</AppText>
+  const self = !patient.context.child;
+  return (
+    <Screen>
+      <AppText variant="subtitle">{t('extra.switch')}</AppText>
+      {error != null && <Notice tone="error" text={errorText(error, t)} />}
+      <LinkCard icon="person-circle-outline" title={t('extra.self')}
+        onPress={() => !self && void choose('self', { role: own.role, clinicId: own.clinicId, branchId: own.branchId })}>
+        {self && <Badge text={t('extra.current')} />}
       </LinkCard>
-      {document === doc.id && <ChildDocument patient={patient} child={child} doc={doc} />}
-    </Card>)}
-    <AppText variant="subtitle">{t('extra.childBooking', { name: child.name })}</AppText>
-    {booked && <Notice text={t('booking.done') + ' · ' + child.name + ' · ' + formatDateTime(booked.slot.start)} />}
-    {data.appointments.map(v => <Card key={v.id}>
-      <AppText>{formatDateTime(v.slot.start)} · {v.service}</AppText>
-      <AppText>{v.doctor} · {v.branch}</AppText>
-    </Card>)}
-    {!action.uncertain && !action.pending && <Chips label={t('booking.time')} value={selected?.slot.id ?? null}
-      onChange={id => { action.renewKey(); select(data.slots.find(p => p.slot.id === id)); setBooked(undefined); }}
-      options={data.slots.map(p => ({ value: p.slot.id, label: formatDateTime(p.slot.start),
-        detail: [p.service, p.doctor, formatMoney(p.slot.price)].join(' · ') }))} />}
-    {selected && <Card>
-      <AppText variant="subtitle">{child.name} · {formatDateTime(selected.slot.start)}</AppText>
-      <AppText>{selected.doctor} · {selected.service} · {formatMoney(selected.slot.price)}</AppText>
-      <AppText muted>{selected.clinic} · {selected.branch} · {selected.address}</AppText>
-      {action.error != null && <Notice tone="error" text={action.uncertain ? t('safe.uncertain') :
-        action.error instanceof Error && action.error.message === 'changed' ? t('extra.changed') : errorText(action.error, t)} />}
-      <Button title={action.uncertain ? t('safe.checkAndRetry') : t('booking.confirm')} loading={action.pending} onPress={submit} />
-    </Card>}
-  </>}</QueryState>;
+      <QueryState query={family} empty={t('extra.familyUnavailable')} isEmpty={items => !items.length}>
+        {items => items.map(member => (
+          <Member key={member.id} member={member} busy={busy} current={patient.context.child?.id}
+            choose={choose} />
+        ))}
+      </QueryState>
+    </Screen>
+  );
 }
 
-function ChildDocument({ patient, child, doc }: {
-  patient: PatientScope; child: Child; doc: components['schemas']['Document'];
+function Member({ member, busy, current, choose }: {
+  member: FamilyMember;
+  busy: string | null;
+  current?: string;
+  choose: (id: string, next: SelectedContext) => Promise<void>;
 }) {
-  const query = useQuery({
-    queryKey: ['patient', patient.scope, 'family', child.id, 'document', doc.id],
-    queryFn: () => unwrap(api.GET('/api/v1/patient/family/{child_id}/documents/{document_id}', {
-      params: { header: patient.headers, path: { child_id: child.id, document_id: doc.id } },
-    })),
-    gcTime: 0,
-  });
-  return <QueryState query={query}>{text => <AppText>{text}</AppText>}</QueryState>;
+  const { t } = useTranslation();
+  const label = t('extra.childLabel', { name: member.name, age: childAge(member.birth_year, new Date()) });
+  if (!member.verified) {
+    return (
+      <Card>
+        <AppText muted>{label}</AppText>
+        <AppText muted>{t('extra.pendingRights')}</AppText>
+      </Card>
+    );
+  }
+  return (
+    <Card style={{ borderColor: colors.primary }}>
+      <Ionicons name="people-circle-outline" size={32} color={colors.primary} />
+      <AppText variant="subtitle">{label}</AppText>
+      {current === member.id && <Badge text={t('extra.current')} />}
+      <AppText muted>{t('extra.whoseData', { name: member.name })}</AppText>
+      {member.clinics.flatMap(clinic => clinic.branches.map(branch => {
+        const id = `${member.id}/${branch.id}`;
+        return (
+          <LinkCard key={id} icon="business-outline" title={`${clinic.name} · ${branch.name}`}
+            onPress={() => busy === null && void choose(id, {
+              role: 'patient',
+              clinicId: clinic.id,
+              branchId: branch.id,
+              child: {
+                id: member.id,
+                name: member.name,
+                birthYear: member.birth_year,
+                clinicName: clinic.name,
+                branch: { id: branch.id, clinic_id: clinic.id, name: branch.name, address: branch.address, features: branch.features },
+              },
+            })}>
+            <AppText muted>{branch.address}</AppText>
+          </LinkCard>
+        );
+      }))}
+    </Card>
+  );
 }

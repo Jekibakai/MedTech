@@ -19,6 +19,7 @@ from app.api.routes import (
     context,
     digitization,
     doctor,
+    family,
     follow_up,
     intake,
     opinions,
@@ -30,6 +31,7 @@ from app.api.routes import (
     uploads,
     visit_support,
     voice,
+    waitlist,
 )
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
@@ -110,6 +112,8 @@ for router in (
     voice.router,
     assist.router,
     ai.router,
+    waitlist.router,
+    family.router,
 ):
     app.include_router(router, prefix="/api/v1")
 

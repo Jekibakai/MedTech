@@ -16,13 +16,13 @@ from app.api.errors import ERRORS, error
 from app.core.config import get_settings
 from app.domain.lab_trends import ExplainRequest, LabExplanation, LabSeriesList
 from app.integrations.mydoc.client import AccessDeniedError
-from app.integrations.mydoc.models import Doctor, FamilyProfile, RequestContext, Service, Slot
+from app.integrations.mydoc.models import Doctor, RequestContext, Service, Slot
 from app.services import angime
+from app.services.children import ChildSummary, child_service, child_summary
 from app.services.doctor import Analysis
-from app.services.family import ChildSummary, child_service, child_summary
 from app.services.lab_trends import LabTrendsService
 from app.services.patient import BookingPreview, Document, Entry, Home, PatientService, Visit
-from app.services.waitlist import WaitChoice, WaitStatus
+from app.services.wait_offers import WaitChoice, WaitStatus
 
 router = APIRouter(prefix="/patient", tags=["Пациент"])
 
@@ -246,11 +246,6 @@ async def wait_choice(
     request: Request, ctx: VisitsContext, client: MyDoc, visit_id: str, data: WaitChoice
 ) -> WaitStatus:
     return await request.app.state.alerts.waitlist.status(client, ctx, visit_id, data)
-
-
-@router.get("/family", operation_id="familyProfiles")
-async def family_profiles(ctx: VisitsContext, client: MyDoc) -> list[FamilyProfile]:
-    return await client.family_profiles(ctx)
 
 
 @router.get("/family/{child_id}", operation_id="childSummary")

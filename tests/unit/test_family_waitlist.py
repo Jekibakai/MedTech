@@ -15,7 +15,6 @@ JOIN = {"join": True, "original_slot_id": "s-arai-1219-1000"}
 
 
 def test_guardian_access_and_booking(api, mis):
-    assert [p["verified"] for p in api.get(FAMILY).json()] == [True, False]
     assert api.get(FAMILY + "/arman").status_code == 403
     assert api.get(CHILD, headers=SAMAL).status_code == 403
     summary = api.get(CHILD).json()

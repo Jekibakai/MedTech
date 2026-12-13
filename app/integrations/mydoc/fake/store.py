@@ -17,6 +17,7 @@ from app.integrations.mydoc.models import (
     Clinic,
     Doctor,
     FamilyProfile,
+    Guardianship,
     Role,
     Service,
     SignatureImages,
@@ -98,7 +99,28 @@ def demo_slots() -> list[Slot]:
              _at(12, 22, 10, 30), 15, p(3200)),
         Slot("s-samal-1222-1000", "samal", "samal-main", "lab-samal", "samal-lab",
              _at(12, 22, 10, 0), 15, p(5200)),
+        Slot("s-samal-1223-0830", "samal", "samal-main", "lab-samal", "samal-lab",
+             _at(12, 23, 8, 30), 15, p(5200)),
     ]  # fmt: skip
+
+
+# Что клиника разрешила законному представителю в демо: запись, визиты, история, анализы,
+# документы и план лечения. Платежи, бонусы, переписка и согласия — только сам пациент.
+REPRESENTATIVE_SCOPE = ("booking", "visits", "history", "analyses", "documents", "care")
+
+
+def demo_guardianships() -> dict[str, tuple[Guardianship, ...]]:
+    """Вымышленные дети Алии: права на Амину подтверждены, на Армана — ещё нет."""
+    return {
+        "aliya": (
+            Guardianship("amina", "Амина", 2018, True, REPRESENTATIVE_SCOPE),
+            Guardianship("arman", "Арман", 2021, False, REPRESENTATIVE_SCOPE),
+        )
+    }
+
+
+# Код каталога МИС: одна и та же услуга в разных клиниках (контрольный анализ 6.6).
+SERVICE_CODES = {"arai-lab": "lab-blood-control", "samal-lab": "lab-blood-control"}
 
 
 @dataclass
@@ -115,6 +137,7 @@ class DemoStore:
     doctors: list[Doctor] = field(default_factory=demo_doctors)
     slots: list[Slot] = field(default_factory=demo_slots)
     bookings: list[Booking] = field(default_factory=list)
+    guardians: dict[str, tuple[Guardianship, ...]] = field(default_factory=demo_guardianships)
     taken: set[str] = field(default_factory=set)
     calls: list[str] = field(default_factory=list)
     faults: dict[str, str] = field(default_factory=dict)
@@ -142,7 +165,6 @@ class DemoStore:
     )
     grants: dict[str, dict[Role, dict[str, tuple[str, ...]]]] = field(
         default_factory=lambda: {
-            "amina": {"patient": {"arai-center": ("visits", "booking", "documents")}},
             "aliya": {
                 "patient": {
                     "arai-center": PATIENT_FEATURES,
@@ -151,6 +173,9 @@ class DemoStore:
                 }
             },
             "mira": {"doctor": {"samal-main": ("opinions", "shared_documents")}},
+            # Дети входа не имеют: их данные открывает представитель (6.7).
+            "amina": {"patient": {"arai-center": PATIENT_FEATURES, "samal-main": PATIENT_FEATURES}},
+            "arman": {"patient": {"arai-center": PATIENT_FEATURES}},
             "dana": {
                 "patient": {"arai-center": PATIENT_FEATURES, "samal-main": PATIENT_FEATURES},
                 "doctor": {"arai-center": (*DOCTOR_FEATURES, "clinic_settings", "clinic_reports")},
