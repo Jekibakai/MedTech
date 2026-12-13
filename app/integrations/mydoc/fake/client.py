@@ -9,6 +9,7 @@ from time import monotonic
 
 from app.domain import follow_up as care
 from app.domain.digitization import Digitization, ReviewDigitization
+from app.domain.lab_trends import LabValues
 from app.integrations.mydoc.client import (
     AccessDeniedError,
     InvalidCredentialsError,
@@ -393,6 +394,13 @@ class FakeMyDocClient(
         if ctx.role == "patient":
             patient.check_access(self, ctx, "analyses")
             return patient.analyses(self, ctx)
+        raise NotImplementedError
+
+    @mis_call
+    async def patient_lab_values(self, ctx: RequestContext) -> LabValues:
+        if ctx.role == "patient":
+            patient.check_access(self, ctx, "analyses")
+            return LabValues(True, tuple(patient.lab_values(self, ctx)))
         raise NotImplementedError
 
     @mis_call

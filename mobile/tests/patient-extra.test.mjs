@@ -5,7 +5,7 @@ import test from 'node:test';
 import { allowedChild, sampleChildren } from '../src/patient/extra/family.ts';
 import { earlier, isUpcoming, matchesOffer, priced, sameTerms } from '../src/patient/extra/guards.ts';
 import { dailyPlans, samplePlans, validTime } from '../src/patient/extra/plans.ts';
-import { comparable, difference, forPeriod, sampleReports } from '../src/patient/extra/series.ts';
+import { periodStart, plotted, toNumber } from '../src/patient/extra/series.ts';
 
 const slot = {
   id: 's', clinic_id: 'a', branch_id: 'b', doctor_id: 'd', service_id: 'svc',
@@ -60,17 +60,23 @@ test('only an earlier, still available time for the same visit is eligible', () 
   assert.equal(earlier({ ...visit, can_reschedule: false }, slot, now), false);
 });
 
-test('dynamic ranges come from each report and incompatible series stay separate', () => {
-  const rows = sampleReports('u');
-  const other = { ...rows[0], unit: 'mg' };
-  const series = comparable([...rows.reverse(), other, { ...other, method: '' }, { ...other, low: 99 }]);
-  assert.equal(series.length, 4);
-  const group = series.find(g => g.length === 4);
-  assert.deepEqual(forPeriod(group, 90, '2026-12-22').map(r => r.value), [18, 15, 12]);
-  assert.deepEqual(forPeriod(group, 30, '2026-12-22').map(r => r.id), ['x4']);
-  assert.deepEqual(difference(group.at(-1)), { key: 'higher', diff: 2 });
-  assert.deepEqual(difference({ ...other, value: 4 }), { key: 'lower', diff: 2 });
-  assert.equal(difference({ ...other, value: other.high }).key, 'within');
+test('report numbers are plotted as given and unreadable points are skipped', () => {
+  // Ряды и сопоставимость считает шлюз; клиент только читает числа отчёта.
+  assert.equal(toNumber('0,8'), 0.8);
+  assert.equal(toNumber(' 12.5 '), 12.5);
+  for (const bad of ['', '<5', '1e3', 'отр.']) assert.equal(toNumber(bad), null);
+  const point = { analysis_id: 'a', date: '2026-12-11', branch_id: 'b', value: '12', low: '6', high: '10',
+    position: 'above', document_id: null };
+  const rows = plotted([point, { ...point, analysis_id: 'b', value: '<5' }]);
+  assert.deepEqual(rows.map(r => [r.analysis_id, r.y, r.lowY, r.highY]), [['a', 12, 6, 10]]);
+  assert.equal(rows[0].value, '12');
+});
+
+test('period start counts the last N days including today', () => {
+  const today = new Date(2026, 11, 13);
+  assert.equal(periodStart(90, today), '2026-09-15');
+  assert.equal(periodStart(1, today), '2026-12-13');
+  assert.equal(periodStart(0, today), undefined);
 });
 
 test('today merges published active plans only and retains their source visits', () => {

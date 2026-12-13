@@ -282,6 +282,39 @@ class DoctorCabinet:
                     "document_ids": ids,
                 }
             )
+        # Отчёты лаборатории без визита (6.5) — в филиале врача, как и визиты карты.
+        for doc_id, study in self.store.studies.items():
+            if (
+                study.visit_id is None
+                and study.patient_id == patient_id
+                and study.clinic_id == self.ctx.clinic_id
+                and study.branch_id == self.ctx.branch_id
+                and study.date <= self.store.now.date()
+            ):
+                metadata = {
+                    "clinic_id": study.clinic_id,
+                    "branch_id": study.branch_id,
+                    "date": study.date,
+                }
+                analyses.append(
+                    {
+                        **metadata,
+                        "id": f"analysis-{doc_id}",
+                        "name": study.name,
+                        "result": study.result,
+                        "document_ids": [doc_id],
+                    }
+                )
+                documents.append(
+                    {
+                        **metadata,
+                        "id": doc_id,
+                        "visit_id": None,
+                        "name": study.name,
+                        "kind": "study",
+                        "media_type": "text/plain",
+                    }
+                )
         for item in self.store.uploads.values():
             doc = item.result.document
             if (
@@ -308,7 +341,11 @@ class DoctorCabinet:
         if doc["kind"] == "upload":
             return doc, self.store.uploads[document_id].body
         if doc["kind"] == "study":
-            body = STUDIES[doc["visit_id"]][1]
+            body = (
+                STUDIES[doc["visit_id"]][1]
+                if doc["visit_id"]
+                else self.store.studies[document_id].result
+            )
         else:
             protocol = next(p for p in chart["protocols"] if p["id"] == document_id)
             content = protocol["content"]

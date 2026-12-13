@@ -6,6 +6,7 @@ from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from typing import TYPE_CHECKING
 
+from app.domain.lab_trends import LabValue
 from app.integrations.mydoc.client import (
     AccessDeniedError,
     MyDocValidationError,
@@ -60,11 +61,43 @@ VIDEO = b64decode(
 
 
 @dataclass(frozen=True, slots=True)
+class LabLine:
+    """Строка отчёта лаборатории: показатель, метод, единицы, значение и диапазон отчёта."""
+
+    name: str
+    method: str | None
+    unit: str | None
+    value: str | None
+    low: str | None
+    high: str | None
+
+
+@dataclass(frozen=True, slots=True)
 class Study:
-    visit_id: str
+    visit_id: str | None
     date: date
     name: str
     result: str
+    values: tuple[LabLine, ...] = ()
+    # Отчёт лаборатории без визита (6.5): чей и в каком филиале.
+    patient_id: str | None = None
+    clinic_id: str = ""
+    branch_id: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class StudyRow:
+    """Видимый пациенту отчёт: по визиту или отдельный отчёт лаборатории."""
+
+    doc_id: str
+    study: Study
+    clinic_id: str
+    branch_id: str
+    booking: Booking | None
+
+    @property
+    def analysis_id(self) -> str:
+        return f"analysis-{self.booking.id if self.booking else self.doc_id}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -133,7 +166,10 @@ def seed_history(store: "DemoStore") -> None:
         store.bookings.append(booking)
         if visit_id in studies:
             store.studies[f"study-{visit_id}"] = Study(
-                visit_id, slot.start.date(), *studies[visit_id]
+                visit_id,
+                slot.start.date(),
+                *studies[visit_id],
+                values=(_hemoglobin(studies[visit_id][1]),),
             )
         if status == "published":
             seed_media(store, booking)
@@ -159,6 +195,37 @@ def seed_history(store: "DemoStore") -> None:
             },
         }
 
+    seed_labs(store)
+
+
+def _hemoglobin(result: str) -> LabLine:
+    return LabLine("Гемоглобин", "Колориметрический", "г/л", result.split()[1], "120", "150")
+
+
+X, Y, Z = "Показатель X", "Показатель Y", "Показатель Z"
+UNIT = "усл. ед."
+# Отчёты лаборатории из примера ТЗ (стр. 9), числа вымышлены: (дней назад, клиника, филиал,
+# строки). Метод B и показатель без метода показываются отдельно.
+LAB_REPORTS = (
+    (124, "arai", "arai-center", ((X, "Метод A", "14", "6", "11"),)),
+    (53, "arai", "arai-center", ((X, "Метод A", "18", "6", "11"),)),
+    (22, "arai", "arai-north", ((X, "Метод A", "15", "6", "10"), (Y, "Метод A", "4", "5", "8"))),
+    (4, "arai", "arai-center", ((X, "Метод B", "8", "5", "9"), (Z, None, "3,1", "2", "4"))),
+    (1, "arai", "arai-center", ((X, "Метод A", "12", "6", "10"), (Y, "Метод A", "6", "5", "8"))),
+    (6, "samal", "samal-main", ((X, "Метод A", "16", "6", "10"),)),
+)
+
+
+def seed_labs(store: "DemoStore") -> None:
+    for days_ago, clinic_id, branch_id, lines in LAB_REPORTS:
+        day = store.now.date() - timedelta(days=days_ago)
+        values = tuple(LabLine(n, m, UNIT, v, lo, hi) for n, m, v, lo, hi in lines)
+        result = "; ".join(f"{v.name}: {v.value} {v.unit}" for v in values)
+        doc_id = f"lab-{clinic_id}-{day.isoformat()}"
+        store.studies[doc_id] = Study(
+            None, day, "Отчёт лаборатории", result, values, "aliya", clinic_id, branch_id
+        )
+
 
 def in_branch(ctx: RequestContext, slot: Slot) -> bool:
     """Запись и кабинет врача работают в выбранном филиале."""
@@ -166,7 +233,10 @@ def in_branch(ctx: RequestContext, slot: Slot) -> bool:
 
 
 def in_clinic(
-    store: "DemoStore", ctx: RequestContext, slot: Slot | StudyMedia, feature: str
+    store: "DemoStore",
+    ctx: RequestContext,
+    slot: Slot | StudyMedia | Study | StudyRow,
+    feature: str,
 ) -> bool:
     """Визиты, история, документы и платежи пациента — по всей клинике (CLAUDE.md, правило 3),
     но только из филиалов, где МИС дала пациенту эту функцию."""
@@ -318,35 +388,62 @@ def history(store: "DemoStore", ctx: RequestContext) -> list[dict]:
     return sorted(entries, key=lambda row: row["date"], reverse=True)
 
 
-def visible_studies(
-    store: "DemoStore", ctx: RequestContext
-) -> Iterator[tuple[str, Study, Booking]]:
+def visible_studies(store: "DemoStore", ctx: RequestContext) -> Iterator[StudyRow]:
     if "analyses" not in ctx.features:
         return
     owned = {b.id: b for b in visits(store, ctx, "analyses")}
     for doc_id, study in store.studies.items():
+        if study.date > store.now.date():
+            continue
+        if study.visit_id is None:
+            if study.patient_id == ctx.user_id and in_clinic(store, ctx, study, "analyses"):
+                yield StudyRow(doc_id, study, study.clinic_id, study.branch_id, None)
+            continue
         booking = owned.get(study.visit_id)
-        if booking and booking.status != "cancelled" and study.date <= store.now.date():
-            yield doc_id, study, booking
+        if booking and booking.status != "cancelled":
+            slot = booking.slot
+            yield StudyRow(doc_id, study, slot.clinic_id, slot.branch_id, booking)
+
+
+def _downloadable(store: "DemoStore", ctx: RequestContext, row: StudyRow) -> bool:
+    return "documents" in ctx.features and in_clinic(store, ctx, row, "documents")
 
 
 def analyses(store: "DemoStore", ctx: RequestContext) -> list[dict]:
     rows = []
-    for doc_id, study, booking in visible_studies(store, ctx):
-        slot = booking.slot
-        can_download = "documents" in ctx.features and in_clinic(store, ctx, slot, "documents")
+    for row in visible_studies(store, ctx):
         rows.append(
             {
-                "id": f"analysis-{booking.id}",
-                "clinic_id": slot.clinic_id,
-                "branch_id": slot.branch_id,
-                "date": study.date,
-                "name": study.name,
-                "result": study.result,
-                "document_ids": [doc_id] if can_download else [],
+                "id": row.analysis_id,
+                "clinic_id": row.clinic_id,
+                "branch_id": row.branch_id,
+                "date": row.study.date,
+                "name": row.study.name,
+                "result": row.study.result,
+                "document_ids": [row.doc_id] if _downloadable(store, ctx, row) else [],
             }
         )
     return sorted(rows, key=lambda row: row["date"], reverse=True)
+
+
+def lab_values(store: "DemoStore", ctx: RequestContext) -> Iterator[LabValue]:
+    """Показатели видимых отчётов; ссылка на отчёт — только при праве documents."""
+    for row in visible_studies(store, ctx):
+        document_id = row.doc_id if _downloadable(store, ctx, row) else None
+        for line in row.study.values:
+            yield LabValue(
+                analysis_id=row.analysis_id,
+                date=row.study.date,
+                clinic_id=row.clinic_id,
+                branch_id=row.branch_id,
+                name=line.name,
+                method=line.method,
+                unit=line.unit,
+                value=line.value,
+                low=line.low,
+                high=line.high,
+                document_id=document_id,
+            )
 
 
 def media_documents(store: "DemoStore", ctx: RequestContext) -> Iterator[tuple[dict, bytes]]:
@@ -414,10 +511,23 @@ def documents(store: "DemoStore", ctx: RequestContext) -> Iterator[tuple[dict, s
             if fields.get(key)
         )
         yield protocol_document(booking, protocol), details
-    for doc_id, study, booking in visible_studies(store, ctx):
-        if booking.id in owned:
-            doc = document(booking, doc_id, "study", study.name)
-            yield {**doc, "date": study.date}, study.result
+    for row in visible_studies(store, ctx):
+        if row.booking is None:
+            if in_clinic(store, ctx, row, "documents"):
+                doc = {
+                    "id": row.doc_id,
+                    "clinic_id": row.clinic_id,
+                    "branch_id": row.branch_id,
+                    "date": row.study.date,
+                    "visit_id": None,
+                    "name": row.study.name,
+                    "kind": "study",
+                    "media_type": "text/plain",
+                }
+                yield doc, row.study.result
+        elif row.booking.id in owned:
+            doc = document(row.booking, row.doc_id, "study", row.study.name)
+            yield {**doc, "date": row.study.date}, row.study.result
     yield from media_documents(store, ctx)
     grants = store.grants.get(ctx.user_id, {}).get("patient", {})
     for item in store.uploads.values():
@@ -466,8 +576,13 @@ def download(store: "DemoStore", ctx: RequestContext, document_id: str) -> bytes
         media = store.media[document_id]
         if media.patient_id != ctx.user_id or not in_clinic(store, ctx, media, "documents"):
             raise AccessDeniedError
-    if document_id in store.studies:
-        visit_id = store.studies[document_id].visit_id
+    if (study := store.studies.get(document_id)) and study.visit_id is None:
+        if study.patient_id != ctx.user_id or not all(
+            in_clinic(store, ctx, study, f) for f in ("documents", "analyses")
+        ):
+            raise AccessDeniedError
+    elif study:
+        visit_id = study.visit_id
         visit(store, ctx, visit_id, "documents")
         check_access(store, ctx, "analyses")
         visit(store, ctx, visit_id, "analyses")

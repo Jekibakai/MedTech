@@ -15,8 +15,10 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.datastructures import State
 
+from app.domain.lab_trends import LabValues
 from app.integrations.mydoc.fake.store import ALMATY
 from app.integrations.mydoc.live import LiveAccount, LiveMyDocClient, MyDocHttp, seeing
+from app.integrations.mydoc.models import RequestContext
 from app.main import app
 from app.services.auth import Sessions
 
@@ -437,3 +439,11 @@ def test_voice_draft_on_md_visit_stays_in_gateway(mis, server):
         assert draft.status_code == 200, draft.text
         (complaints,) = [f for f in draft.json()["fields"] if f["id"] == "complaints"]
         assert complaints["value"] == "кашель"
+
+
+async def test_md_has_no_lab_values_until_mydoc_gives_them(api, mis):
+    # У пациентов MD нет функции analyses — маршрут закрыт правами.
+    assert api.get("patient/analyses/series").status_code == 403
+    # Q-25: API MyDoc отдаёт осмотр текстом — показатели не разбираем и не выдумываем.
+    ctx = RequestContext("md-1", "patient", "md", "md-2", ("analyses",))
+    assert await mis.patient_lab_values(ctx) == LabValues(available=False)

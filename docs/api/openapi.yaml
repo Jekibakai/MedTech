@@ -558,6 +558,72 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '422': {$ref: '#/components/responses/Validation'}
         '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/patient/analyses/series:
+    get:
+      tags: [Пациент]
+      summary: Динамика анализов по показателям
+      operationId: analysisSeries
+      description: |-
+        6.5. Ряды показателей из отчётов лабораторий текущей клиники (филиалы с правом analyses).
+        В один ряд попадают результаты с одинаковыми названием, методом и единицами (без учёта
+        регистра и лишних пробелов); единицы не пересчитываются. position — по диапазону
+        собственного отчёта точки, границы включительно. Результаты без метода, единиц, числа
+        или диапазона — в incomparable с причиной. document_id равен null без права documents;
+        файл — через downloadDocument. source_available=false — МИС не отдаёт показатели по полям
+        (динамика для клиники недоступна, это не «нет анализов»). Шлюз ничего не хранит.
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/LabDateFrom'}
+      - {$ref: '#/components/parameters/LabDateTo'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/LabSeriesList'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/patient/analyses/explain:
+    post:
+      tags: [Пациент]
+      summary: Объяснить изменения показателя
+      operationId: explainAnalysisSeries
+      description: |-
+        6.5. Три раздела по ряду за период: changed (что изменилось), report (что отмечено
+        в отчёте), questions (что спросить у врача). Это описание, а не оценка: числа, даты и
+        границы — только из отчётов, notice всегда показывается под текстом. Тексты строят
+        правила (source=rules). Перефраз модели (source=ai) — только при флаге шлюза
+        ALLOW_EXTERNAL_MEDICAL_AI и ai_consent=true; модели уходит только текст правил, ответ
+        проверяется (числа, направления, оценки), иначе — правила. Ряд другой клиники или без
+        точек в периоде — 404. Ничего не изменяет, ключ идемпотентности не нужен.
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ExplainRequest'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/LabExplanation'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
   /api/v1/patient/documents:
     get:
       tags: [Пациент]
@@ -3901,6 +3967,114 @@ components:
         document_ids:
           type: array
           items: {type: string}
+    LabSeriesList:
+      type: object
+      required: [source_available, series, incomparable]
+      properties:
+        source_available: {type: boolean}
+        series:
+          type: array
+          items: {$ref: '#/components/schemas/LabSeries'}
+        incomparable:
+          type: array
+          items: {$ref: '#/components/schemas/LabUnmatched'}
+    LabSeries:
+      type: object
+      required: [id, name, method, unit, points]
+      properties:
+        id: {type: string, description: 'Непрозрачный стабильный ключ ряда в клинике (16 hex).'}
+        name: {type: string}
+        method: {type: string}
+        unit: {type: string}
+        points:
+          type: array
+          items: {$ref: '#/components/schemas/LabPoint'}
+    LabPoint:
+      type: object
+      required: [analysis_id, date, branch_id, value, low, high, position, document_id]
+      properties:
+        analysis_id: {type: string, description: 'Analysis.id отчёта, из которого взята точка.'}
+        date: {type: string, format: date}
+        branch_id: {type: string}
+        value: {type: string, description: 'Число как в отчёте, например 12 или 0,8.'}
+        low: {type: string}
+        high: {type: string}
+        position:
+          type: string
+          enum: [below, within, above]
+        document_id:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+    LabUnmatched:
+      type: object
+      required: [analysis_id, date, branch_id, name, method, unit, value_text, reason, document_id]
+      properties:
+        analysis_id: {type: string}
+        date: {type: string, format: date}
+        branch_id: {type: string}
+        name: {type: string}
+        method:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+        unit:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+        value_text: {type: string}
+        reason:
+          type: string
+          enum: [no_method, no_unit, no_value, no_range, bad_range]
+        document_id:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+    ExplainRequest:
+      type: object
+      required: [series_id]
+      additionalProperties: false
+      properties:
+        series_id: {type: string, pattern: '^[0-9a-f]{16}$'}
+        date_from:
+          anyOf:
+          - {type: string, format: date}
+          - {type: 'null'}
+        date_to:
+          anyOf:
+          - {type: string, format: date}
+          - {type: 'null'}
+        language:
+          type: string
+          enum: [ru, kk]
+          default: ru
+        ai_consent: {type: boolean, default: false}
+    LabExplanation:
+      type: object
+      required: [series_id, language, source, sections, point_ids, notice]
+      properties:
+        series_id: {type: string}
+        language:
+          type: string
+          enum: [ru, kk]
+        source:
+          type: string
+          enum: [rules, ai]
+        sections:
+          type: array
+          items: {$ref: '#/components/schemas/LabSection'}
+        point_ids:
+          type: array
+          items: {type: string}
+        notice: {type: string}
+    LabSection:
+      type: object
+      required: [kind, text]
+      properties:
+        kind:
+          type: string
+          enum: [changed, report, questions]
+        text: {type: string}
     Analysis:
       type: object
       required: [id, clinic_id, branch_id, date, name, result, document_ids]
@@ -6112,6 +6286,18 @@ components:
       in: query
       required: true
       schema: {type: string}
+    LabDateFrom:
+      name: date_from
+      in: query
+      required: false
+      description: Начало периода (включительно), дата исследования.
+      schema: {anyOf: [{type: string, format: date}, {type: 'null'}]}
+    LabDateTo:
+      name: date_to
+      in: query
+      required: false
+      description: Конец периода (включительно). Раньше date_from — 422.
+      schema: {anyOf: [{type: string, format: date}, {type: 'null'}]}
     PatientDateFrom:
       name: date_from
       in: query

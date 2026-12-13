@@ -30,6 +30,7 @@ from decimal import Decimal
 from app.domain import intake as it
 from app.domain import voice as v
 from app.domain.identity import Profile
+from app.domain.lab_trends import LabValues
 from app.integrations.mydoc.client import (
     AccessDeniedError,
     InvalidCredentialsError,
@@ -946,6 +947,13 @@ class LiveMyDocClient(FakeMyDocClient):
         local = await super().patient_history(ctx)
         entries = local + [self._exam_entry(exam, visit) for exam, visit in pairs]
         return sorted(entries, key=lambda e: e["date"], reverse=True)
+
+    async def patient_lab_values(self, ctx: RequestContext) -> LabValues:
+        # API MyDoc отдаёт результат осмотра текстом, без показателей по полям (Q-25):
+        # текст не разбираем, динамика для клиники md недоступна.
+        if not (self.is_live(ctx) and ctx.role == "patient"):
+            return await super().patient_lab_values(ctx)
+        return LabValues(available=False)
 
     async def patient_documents(self, ctx: RequestContext) -> list[dict]:
         if not (self.is_live(ctx) and ctx.role == "patient"):

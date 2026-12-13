@@ -416,6 +416,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/patient/analyses/series": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Динамика анализов по показателям
+         * @description 6.5. Ряды показателей из отчётов лабораторий текущей клиники (филиалы с правом analyses).
+         *     В один ряд попадают результаты с одинаковыми названием, методом и единицами (без учёта
+         *     регистра и лишних пробелов); единицы не пересчитываются. position — по диапазону
+         *     собственного отчёта точки, границы включительно. Результаты без метода, единиц, числа
+         *     или диапазона — в incomparable с причиной. document_id равен null без права documents;
+         *     файл — через downloadDocument. source_available=false — МИС не отдаёт показатели по полям
+         *     (динамика для клиники недоступна, это не «нет анализов»). Шлюз ничего не хранит.
+         */
+        get: operations["analysisSeries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/patient/analyses/explain": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Объяснить изменения показателя
+         * @description 6.5. Три раздела по ряду за период: changed (что изменилось), report (что отмечено
+         *     в отчёте), questions (что спросить у врача). Это описание, а не оценка: числа, даты и
+         *     границы — только из отчётов, notice всегда показывается под текстом. Тексты строят
+         *     правила (source=rules). Перефраз модели (source=ai) — только при флаге шлюза
+         *     ALLOW_EXTERNAL_MEDICAL_AI и ai_consent=true; модели уходит только текст правил, ответ
+         *     проверяется (числа, направления, оценки), иначе — правила. Ряд другой клиники или без
+         *     точек в периоде — 404. Ничего не изменяет, ключ идемпотентности не нужен.
+         */
+        post: operations["explainAnalysisSeries"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/patient/documents": {
         parameters: {
             query?: never;
@@ -2234,6 +2286,73 @@ export interface components {
             prescriptions: string[];
             document_ids: string[];
         };
+        LabSeriesList: {
+            source_available: boolean;
+            series: components["schemas"]["LabSeries"][];
+            incomparable: components["schemas"]["LabUnmatched"][];
+        };
+        LabSeries: {
+            /** @description Непрозрачный стабильный ключ ряда в клинике (16 hex). */
+            id: string;
+            name: string;
+            method: string;
+            unit: string;
+            points: components["schemas"]["LabPoint"][];
+        };
+        LabPoint: {
+            /** @description Analysis.id отчёта, из которого взята точка. */
+            analysis_id: string;
+            /** Format: date */
+            date: string;
+            branch_id: string;
+            /** @description Число как в отчёте, например 12 или 0,8. */
+            value: string;
+            low: string;
+            high: string;
+            /** @enum {string} */
+            position: "below" | "within" | "above";
+            document_id: string | null;
+        };
+        LabUnmatched: {
+            analysis_id: string;
+            /** Format: date */
+            date: string;
+            branch_id: string;
+            name: string;
+            method: string | null;
+            unit: string | null;
+            value_text: string;
+            /** @enum {string} */
+            reason: "no_method" | "no_unit" | "no_value" | "no_range" | "bad_range";
+            document_id: string | null;
+        };
+        ExplainRequest: {
+            series_id: string;
+            date_from?: string | null;
+            date_to?: string | null;
+            /**
+             * @default ru
+             * @enum {string}
+             */
+            language: "ru" | "kk";
+            /** @default false */
+            ai_consent: boolean;
+        };
+        LabExplanation: {
+            series_id: string;
+            /** @enum {string} */
+            language: "ru" | "kk";
+            /** @enum {string} */
+            source: "rules" | "ai";
+            sections: components["schemas"]["LabSection"][];
+            point_ids: string[];
+            notice: string;
+        };
+        LabSection: {
+            /** @enum {string} */
+            kind: "changed" | "report" | "questions";
+            text: string;
+        };
         Analysis: {
             id: string;
             clinic_id: string;
@@ -3530,6 +3649,10 @@ export interface components {
         PatientSearch: string;
         PatientServiceId: string;
         PatientDoctorId: string;
+        /** @description Начало периода (включительно), дата исследования. */
+        LabDateFrom: string | null;
+        /** @description Конец периода (включительно). Раньше date_from — 422. */
+        LabDateTo: string | null;
         PatientDateFrom: string;
         PatientDateTo: string;
         PatientDate: string;
@@ -4314,6 +4437,78 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Analysis"][];
+                };
+            };
+            401: components["responses"]["Expired"];
+            403: components["responses"]["Denied"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["Validation"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    analysisSeries: {
+        parameters: {
+            query?: {
+                /** @description Начало периода (включительно), дата исследования. */
+                date_from?: components["parameters"]["LabDateFrom"];
+                /** @description Конец периода (включительно). Раньше date_from — 422. */
+                date_to?: components["parameters"]["LabDateTo"];
+            };
+            header: {
+                /** @example patient */
+                "X-Role": components["parameters"]["Role"];
+                /** @example arai */
+                "X-Clinic-Id": components["parameters"]["ClinicId"];
+                /** @example arai-center */
+                "X-Branch-Id": components["parameters"]["BranchId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Успешный ответ */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LabSeriesList"];
+                };
+            };
+            401: components["responses"]["Expired"];
+            403: components["responses"]["Denied"];
+            422: components["responses"]["Validation"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    explainAnalysisSeries: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @example patient */
+                "X-Role": components["parameters"]["Role"];
+                /** @example arai */
+                "X-Clinic-Id": components["parameters"]["ClinicId"];
+                /** @example arai-center */
+                "X-Branch-Id": components["parameters"]["BranchId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExplainRequest"];
+            };
+        };
+        responses: {
+            /** @description Успешный ответ */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LabExplanation"];
                 };
             };
             401: components["responses"]["Expired"];
