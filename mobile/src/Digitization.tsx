@@ -201,6 +201,6 @@ export function Timeline({ entries, patientId, renderVisit, renderOriginal }: Pr
     {!rows.length && !records.error && <State empty={!enabled || records.value ? t("История пуста.", "Тарих бос.") : undefined} />}
     {rows.map(item => "record" in item
       ? (!filter || !item.record.reviewed) && <ArchiveCard key={item.record.document_id} row={item.record} path={path} original={renderOriginal(item.record.document_id)} />
-      : !filter && <React.Fragment key={item.visit.visit_id}>{renderVisit(item.visit)}</React.Fragment>)}
+      : !filter && <React.Fragment key={`${item.visit.visit_id}:${item.visit.document_ids[0] ?? ""}`}>{renderVisit(item.visit)}</React.Fragment>)}
   </>;
 }

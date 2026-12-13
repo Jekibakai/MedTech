@@ -32,6 +32,7 @@ from app.api.routes import (
 )
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
+from app.integrations.mydoc.factory import build_client, mode
 from app.integrations.mydoc.fake import FakeMyDocClient
 from app.integrations.mydoc.fake.check_ins import tick
 from app.services.auth import Sessions
@@ -74,11 +75,7 @@ contract = Path(__file__).resolve().parents[1] / "docs/api/openapi.yaml"
 
 app = FastAPI(title="MyDoc Gateway", version="0.1.0", docs_url=None, lifespan=lifespan)
 install_cors(app, settings)
-app.state.mydoc = FakeMyDocClient.with_visits() if settings.mydoc_use_fake else None
-if settings.mydoc_use_fake:
-    app.state.mydoc.faults.update(settings.mydoc_fake_faults)
-    app.state.mydoc.show_codes = settings.mydoc_fake_show_codes
-    app.state.mydoc.care.policies.update(settings.mydoc_fake_contact_policies)
+app.state.mydoc = build_client(settings)
 app.state.sessions = Sessions()
 install_handlers(app)
 for router in (
@@ -116,4 +113,8 @@ async def docs() -> HTMLResponse:
 
 @app.get("/health", summary="Состояние шлюза")
 async def health() -> dict[str, str]:
-    return {"status": "ok", "mydoc": "fake" if settings.mydoc_use_fake else "api"}
+    # live — клиника «MD» через API MyDoc, остальные клиники — демо (`live_clinics`).
+    info = {"status": "ok", "mydoc": mode(settings)}
+    if info["mydoc"] == "live":
+        info["live_clinics"] = "md"
+    return info

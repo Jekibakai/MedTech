@@ -156,10 +156,25 @@ class PatientService:
             slot = await self.client.patient_slot(self.ctx, slot_id)
             return await self._alternatives(slot)
 
-    async def slots(self, service_id: str, doctor_id: str, start: date, end: date) -> list[Slot]:
+    async def dates(self, service_id: str, doctor_id: str, start: date, end: date) -> list[date]:
+        """Дни с окнами. Настоящая МИС отдаёт их одним запросом (``available_dates``)."""
+        lister = getattr(self.client, "available_dates", None)
+        if lister is not None and getattr(self.client, "is_live", lambda _: False)(self.ctx):
+            await self._check_doctor(service_id, doctor_id)
+            return await lister(self.ctx, service_id, doctor_id, start, end)
+        slots = await self.slots(service_id, doctor_id, start, end)
+        return sorted({s.start.date() for s in slots})
+
+    async def _check_doctor(self, service_id: str, doctor_id: str) -> None:
         doctors = await self.client.patient_doctors(self.ctx, service_id)
         if not any(d.id == doctor_id for d in doctors):
             raise AccessDeniedError
+
+    async def slots(self, service_id: str, doctor_id: str, start: date, end: date) -> list[Slot]:
+        await self._check_doctor(service_id, doctor_id)
+        live = getattr(self.client, "service_slots", None)
+        if live is not None and getattr(self.client, "is_live", lambda _: False)(self.ctx):
+            return await live(self.ctx, service_id, doctor_id, start, end)
         slots = await self.client.free_slots(
             query="",
             day_from=start,

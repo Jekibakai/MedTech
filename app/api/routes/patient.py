@@ -62,8 +62,7 @@ async def dates(
 ) -> list[date] | JSONResponse:
     if date_to < date_from:
         return error("validation_error")
-    slots = await PatientService(client, ctx).slots(service_id, doctor_id, date_from, date_to)
-    return sorted({s.start.date() for s in slots})
+    return await PatientService(client, ctx).dates(service_id, doctor_id, date_from, date_to)
 
 
 @router.get("/slots", operation_id="availableSlots")

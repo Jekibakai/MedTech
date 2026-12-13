@@ -4,7 +4,7 @@ from decimal import Decimal
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import HttpUrl, SecretStr, field_validator
+from pydantic import BaseModel, Field, HttpUrl, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.domain.follow_up import ContactPolicy
@@ -22,6 +22,16 @@ DEFAULT_AI_PRICING: dict[str, dict[str, Decimal]] = {
         "output": Decimal("4.50"),
     },
 }
+
+
+class LiveAccountSettings(BaseModel):
+    """Тестовая учётная запись клиники MyDoc. Пароль — только в окружении сервера."""
+
+    role: Literal["patient", "doctor"]
+    phone: str = Field(pattern=r"^\+[1-9][0-9]{7,14}$")
+    password: SecretStr
+    mydoc_id: int | None = None
+    branches: list[int] = []
 
 
 class Settings(BaseSettings):
@@ -50,10 +60,22 @@ class Settings(BaseSettings):
             raise ValueError("PANEL_ORIGIN must be a single HTTPS origin")
         return str(url).rstrip("/")
 
-    # --- МИС MyDoc (Q-01, Q-02: документация и тестовый контур ещё не получены) ---
-    mydoc_base_url: str = ""
+    # --- МИС MyDoc: REST API v1.1, https://api.my-doc.kz/ ---
+    mydoc_base_url: str = "https://api.my-doc.kz/api/"
+    # Токен подписчика. Задан — клиника «MD» работает через настоящий API MyDoc.
     mydoc_api_key: SecretStr | None = None
     mydoc_timeout_seconds: float = 15.0
+    # API: не больше одного запроса в 2 секунды. У тестового токена лимит повышен.
+    mydoc_min_interval_seconds: float = 2.0
+    # Филиалы подписчика для приложения; пусто — все из /branches.
+    mydoc_branches: list[int] = []
+    mydoc_clinic_name: str = "MD"
+    # ID источника из /patientsources; пусто — «Интернет» из ответа МИС.
+    mydoc_patient_source: int | None = None
+    # Тестовые учётные записи (входа в API MyDoc пока нет), JSON-список:
+    # [{"role":"patient","phone":"+7…","password":"…"},
+    #  {"role":"doctor","phone":"+7…","password":"…","mydoc_id":435}]
+    mydoc_accounts: list[LiveAccountSettings] = []
     # Пока API нет — демо-данные «Арай» и «Самал» (`integrations/mydoc/fake.py`).
     mydoc_use_fake: bool = True
     mydoc_fake_faults: dict[str, Literal["failure", "timeout", "lost_response"]] = {}

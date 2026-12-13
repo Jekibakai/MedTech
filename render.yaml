@@ -1,0 +1,27 @@
+# Render Blueprint: шлюз MyDoc в Docker с HTTPS на *.onrender.com.
+# Секреты (sync: false) вводятся в панели Render при создании, в git их нет.
+services:
+  - type: web
+    name: mydoc-gateway
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    # Free засыпает через 15 минут без запросов; на модерацию берите Starter.
+    plan: starter
+    region: frankfurt
+    healthCheckPath: /health
+    numInstances: 1  # сессии и демо-МИС живут в памяти одного процесса
+    envVars:
+      - key: PORT
+        value: "8000"
+      - key: ENVIRONMENT
+        value: production
+      - key: MYDOC_USE_FAKE
+        value: "true"
+      - key: MYDOC_BASE_URL
+        value: https://api.my-doc.kz/api/
+      - key: MYDOC_MIN_INTERVAL_SECONDS
+        value: "1.0"
+      - key: MYDOC_API_KEY
+        sync: false
+      - key: MYDOC_ACCOUNTS
+        sync: false

@@ -23,7 +23,9 @@ import Stage6 from "./src/stages/Stage6";
 import { FirstLoginForm, ProfileCard } from "./src/Account";
 
 type Authorised = { connection: Session; access: Access };
-type Env={demo:boolean;today:string};
+type Env={demo:boolean;live:string[];today:string};
+// Клиника без живого API MyDoc — демо-данные, помечаем в шапке.
+const isDemo=(env:Env,clinicId:string)=>env.demo||(env.live.length>0&&!env.live.includes(clinicId));
 const roleTitle = (role:Role,t:Language) =>role==="patient"?t("Пациент","Пациент"):t("Врач","Дәрігер");
 function Lang({kk,toggle}:{kk:boolean;toggle:()=>void}){
   return <Button label={kk?"РУС":"ҚАЗ"} onPress={toggle} tone="quiet" style={{paddingHorizontal:9}}/>;
@@ -61,8 +63,8 @@ function LoginScreen({kk,t,toggle,env,onLogin,exit}:{kk:boolean;t:Language;toggl
       <Button label={busy?t("Входим…","Кіру…"):t("Войти","Кіру")} disabled={busy||!phone||!password} icon="log-in" onPress={()=>void login()}/>
     </Card>
     {role==="patient" && <Button tone="quiet" icon="user-plus" label={t("Впервые в MyDoc? Найти карту","MyDoc-қа алғаш рет пе? Картаны табу")} disabled={busy} onPress={()=>{setFirst(true);setError("");setNotice("")}}/>}
-    {env?.demo && <View style={{gap:12}}>
-      <Small style={{textAlign:"center"}}>{t("Демо · только вымышленные данные","Демо · тек ойдан алынған деректер")}</Small>
+    {(env?.demo || !!env?.live.length) && <View style={{gap:12}}>
+      <Small style={{textAlign:"center"}}>{env?.live.length ? t("Клиника MD — настоящий API MyDoc. «Арай» и «Самал» — демо с вымышленными данными","MD емханасы — нақты MyDoc API. «Арай» мен «Самал» — ойдан алынған демо") : t("Демо · только вымышленные данные","Демо · тек ойдан алынған деректер")}</Small>
       <Row><Button style={{flex:1}} tone="secondary" label={t("Алия · пациент","Әлия · пациент")} disabled={busy} onPress={()=>void login("patient","+77000000001","aliya-demo")}/>
         <Button style={{flex:1}} tone="secondary" label={t("Дана · врач","Дана · дәрігер")} disabled={busy} onPress={()=>void login("doctor","+77000000002","dana-demo")}/></Row>
       <Button icon="heart" tone="secondary" label={t("Мира · кардиолог «Самал»","Мира · «Самал» кардиологы")} disabled={busy} onPress={()=>void login("doctor","+77000000050","mira-demo")}/>
@@ -128,7 +130,7 @@ function Shell({user,scope,initial,select,kk,t,toggle,env}:{user:Authorised;scop
   const [error,setError]=useState("");
   const [grants,setGrants]=useState(user.access);
   const alive=useRef(true);
-  const scroll=useRef<ScrollView>(null);
+  const scroll=useRef<React.ComponentRef<typeof ScrollView>>(null);
   const go=useCallback((next:Page)=>{if(alive.current)setPages(old=>[...old,next])},[]);
   const back=useCallback(()=>setPages(old=>old.length>1?old.slice(0,-1):old),[]);
   const refresh=useCallback(()=>{
@@ -181,7 +183,7 @@ function Shell({user,scope,initial,select,kk,t,toggle,env}:{user:Authorised;scop
       {pages.length>1 && <IconButton icon="arrow-left" label={t("Назад","Артқа")} onPress={back}/>}
       <Pressable style={{flex:1,gap:1}} accessibilityRole="button" accessibilityLabel={t("Сменить кабинет","Кабинетті ауыстыру")} onPress={()=>{refresh();go({name:"profile"})}}>
         <Row style={{gap:5}}><Heading numberOfLines={1} style={{fontSize:17}}>{scope.clinic} · {roleTitle(scope.role,t)}</Heading><Icon name="chevron-down" size={17}/></Row>
-        <Small numberOfLines={1}>{scope.branch}{env.demo?t(" · Демо"," · Демо"):""}</Small>
+        <Small numberOfLines={1}>{scope.branch}{isDemo(env,scope.clinicId)?t(" · Демо"," · Демо"):t(" · MyDoc"," · MyDoc")}</Small>
       </Pressable>
       <Lang kk={kk} toggle={toggle}/><IconButton label={t("Обновить","Жаңарту")} icon="refresh-cw" onPress={refresh}/>
     </Row>
@@ -241,7 +243,7 @@ export default function App() {
     <SafeAreaView style={{flex:1,backgroundColor:"#e4edea"}}>
       <KeyboardAvoidingView style={{flex:1,width:'100%',maxWidth:720,backgroundColor:colors.bg,alignSelf:'center'}} behavior={Platform.OS==="ios"?"padding":undefined}>
         {!ready?<ActivityIndicator color={colors.primary} style={{marginTop:70}}/>:user&&selection?
-          <Shell key={selection.version} {...selection} env={env??{demo:false,today:new Date().toISOString().slice(0,10)}} user={user} kk={kk} toggle={toggle} t={t} select={select}/>:
+          <Shell key={selection.version} {...selection} env={env??{demo:false,live:[],today:new Date().toISOString().slice(0,10)}} user={user} kk={kk} toggle={toggle} t={t} select={select}/>:
           <LoginScreen onLogin={connected} exit={exit} t={t} kk={kk} toggle={toggle} env={env}/>}
       </KeyboardAvoidingView>
     </SafeAreaView>

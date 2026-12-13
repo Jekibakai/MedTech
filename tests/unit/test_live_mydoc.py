@@ -1,0 +1,339 @@
+"""Клиент настоящего API MyDoc (клиника «MD») на поддельном сервере MyDoc, без сети.
+
+Сервер отвечает в формате API v1.1: ``{"IsSuccess", "Error", "Data", "Pagination"}``.
+Проверяем путь «филиал → услуга → врач → окно → запись», идемпотентность, отмену, перенос,
+заключения только со ``status = 1`` и раздельность с демо-клиниками.
+"""
+
+import json
+from datetime import datetime, timedelta
+from itertools import pairwise
+from urllib.parse import parse_qs, urlparse
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+from starlette.datastructures import State
+
+from app.integrations.mydoc.fake.store import ALMATY
+from app.integrations.mydoc.live import LiveAccount, LiveMyDocClient, MyDocHttp, seeing
+from app.main import app
+from app.services.auth import Sessions
+
+PATIENT = {"phone": "+77000000099", "password": "live-demo"}
+DOCTOR = {"phone": "+77000000098", "password": "doctor-demo"}
+MD = {"X-Role": "patient", "X-Clinic-Id": "md", "X-Branch-Id": "md-2"}
+DAY = (datetime.now(ALMATY) + timedelta(days=2)).date()
+DAY_TS = int(datetime.combine(DAY, datetime.min.time(), ALMATY).timestamp())
+
+
+def php(value) -> str:
+    """PHP serialize для тестов: длина строки — в байтах UTF-8."""
+    if isinstance(value, str):
+        return f's:{len(value.encode())}:"{value}";'
+    if isinstance(value, int):
+        return f"i:{value};"
+    items = "".join(php(i) + php(v) for i, v in enumerate(value))
+    return f"a:{len(value)}:{{{items}}}"
+
+
+EXAM = php([
+    ["Жалобы", "textarea", "", "1", "1", "<p>нет</p>"],
+    ["Пусто", "textarea", "", "2", "1", ""],
+])  # fmt: skip
+
+
+def ok(data, pagination=None):
+    return {"IsSuccess": True, "Error": None, "Data": data, "Pagination": pagination}
+
+
+def fail(message):
+    return {"IsSuccess": False, "Error": message, "Data": None, "Pagination": None}
+
+
+class FakeMyDocServer:
+    """Минимальный MyDoc: два филиала, одна услуга с окнами, журнал записей пациента."""
+
+    def __init__(self) -> None:
+        self.requests: list[tuple[str, str, dict]] = []
+        self.journal: list[dict] = []
+        self.taken: set[str] = set()
+        self.lose_next_post = False
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        assert request.headers["Authorization"] == "token-123"  # без префикса Bearer
+        url = urlparse(str(request.url))
+        path = url.path.removeprefix("/api/")
+        query = {k: v[0] for k, v in parse_qs(url.query).items()}
+        body = json.loads(request.content) if request.content else {}
+        self.requests.append((request.method, path, body or query))
+        return httpx.Response(200, json=self.route(request.method, path, query, body))
+
+    def route(self, method: str, path: str, q: dict, body: dict):
+        if path == "branches":
+            return ok([
+                {"id": 2, "name": "MD", "short_name": "Первый филиал"},
+                {"id": 19, "name": "MD - 2", "short_name": "Второй Филиал"},
+            ])  # fmt: skip
+        if path == "countries":
+            return ok([{"id": 1, "code": "KZ", "prefix": "7"}])
+        if path == "patientsources":
+            return ok([{"id": 53, "name": "Instagramm"}, {"id": 54, "name": "Интернет"}])
+        if path == "patients":
+            return ok([{"id": 777, "phone": "77000000099", "online_access": 1, "fio": "Тест Т",
+                        "iin": "000101500123", "dob": "01.01.2000"}])  # fmt: skip
+        if path == "users":
+            return ok([{"id": 435, "fullname": "Врач Тестовый"}, {"id": 366, "fullname": "Админ"}])
+        if path == "bookingservices":
+            if q["branch_id"] == "19":
+                return ok({"categories": [], "services": [
+                    {"id": 11, "cat_id": 1, "name": "УЗИ почек (MD-2)", "cost": 10000,
+                     "duration": 900, "status": 1}]})  # fmt: skip
+            return ok({"categories": [{"id": 5, "name": "УЗИ"}], "services": [
+                {"id": 9369, "cat_id": 5, "name": "УЗИ почек", "cost": 8000, "minCost": 8000,
+                 "duration": 1200, "status": 1}]})  # fmt: skip
+        if path == "bookingstaff":
+            return ok([{"id": 435, "fullname": "Врач Тестовый", "position": "Врач УЗД"}])
+        if path == "bookingavailability":
+            # 10:00–11:00, по 20 минут; занятые начала убираем.
+            starts = [36000, 37200, 38400]
+            free = [s for s in starts if f"{DAY}-{s}" not in self.taken]
+            return ok({
+                "date": DAY.isoformat(), "min_duration": 1200, "master_id": 435,
+                "slots": [{"from": s, "to": s + 1200} for s in free],
+                "available_dates": [DAY.isoformat()],
+            })  # fmt: skip
+        if path == "appointments" and method == "POST":
+            start = int(body["time_from"][:2]) * 3600 + int(body["time_from"][3:]) * 60
+            key = f"{body['day']}-{start}"
+            if key in self.taken:
+                return fail("Выбранное время уже занято. Выберите другое.")
+            self.taken.add(key)
+            row = {"id": 5000 + len(self.journal), "patient_id": body["cl_id"],
+                   "day": DAY_TS, "timefrom": start, "timeto": start + 1200,
+                   "master_id": body["master_id"], "status": 1, "rec_status": 1,
+                   "branch_id": body["branch_id"],
+                   "details": [{"service_id": int(body["service_ids"]), "cost": 8000,
+                                "duration": 1200, "detail_status": 1}]}  # fmt: skip
+            self.journal.append(row)
+            if self.lose_next_post:
+                self.lose_next_post = False
+                raise httpx.ReadTimeout("ответ потерян")
+            return ok({"id": row["id"], "patient_id": body["cl_id"]})
+        if path.startswith("appointments/") and method == "DELETE":
+            row = next(r for r in self.journal if r["id"] == int(path.split("/")[1]))
+            row["rec_status"] = 0
+            return ok({"id": row["id"], "status": 0})
+        if path.startswith("appointments/") and method == "PATCH":
+            row = next(r for r in self.journal if r["id"] == int(path.split("/")[1]))
+            start = int(body["time_from"][:2]) * 3600 + int(body["time_from"][3:]) * 60
+            row.update(timefrom=start, timeto=start + 1200)
+            return ok({"id": row["id"]})
+        if path == "journal":
+            rows = [r for r in self.journal if str(r["patient_id"]) == q.get("patient_id",
+                    str(r["patient_id"]))]  # fmt: skip
+            return ok(rows, {"HasMore": False, "NextCursor": None})
+        if path == "patientseeing":
+            yesterday = DAY_TS - 3 * 86400
+            return ok([
+                {"id": 1, "patient_id": 777, "user_id": 435, "status": 1, "branch_id": 2,
+                 "create_date": yesterday, "details": [
+                     {"group_num": 1, "group_name": "Приём врача", "data": EXAM}]},
+                {"id": 2, "patient_id": 777, "user_id": 435, "status": 0, "branch_id": 2,
+                 "create_date": yesterday, "details": []},
+            ], {"HasMore": False})  # fmt: skip
+        if path == "services":
+            return ok([{"id": 9369, "branch_id": 2, "name": "УЗИ почек", "cost": "8000",
+                        "duration": 20}])  # fmt: skip
+        return {"IsSuccess": False, "Error": f"Ресурс [/api/{path}] не найден.", "Data": None}
+
+
+@pytest.fixture
+def server():
+    return FakeMyDocServer()
+
+
+@pytest.fixture
+def mis(server, monkeypatch):
+    http = MyDocHttp("https://mydoc.test/api/", "token-123", min_interval=0,
+                     transport=httpx.MockTransport(server))  # fmt: skip
+    client = LiveMyDocClient.connect(
+        http,
+        accounts=[
+            LiveAccount("patient", PATIENT["phone"], PATIENT["password"]),
+            LiveAccount("doctor", DOCTOR["phone"], DOCTOR["password"], 435, (2,)),
+        ],
+    )
+    monkeypatch.setattr(app, "state", State({"mydoc": client, "sessions": Sessions()}))
+    return client
+
+
+def login(client: TestClient, role: str, account: dict) -> None:
+    tokens = client.post(f"auth/{role}/login", json=account).json()["tokens"]
+    client.headers["Authorization"] = f"Bearer {tokens['access_token']}"
+
+
+@pytest.fixture
+def api(mis):
+    with TestClient(app, base_url="http://testserver/api/v1/") as client:
+        login(client, "patient", PATIENT)
+        client.headers.update(MD)
+        yield client
+
+
+def first_slot(api) -> dict:
+    (service,) = api.get("patient/services").json()
+    (doctor,) = api.get("patient/doctors", params={"service_id": service["id"]}).json()
+    dates = api.get(
+        "patient/dates",
+        params={"service_id": service["id"], "doctor_id": doctor["id"],
+                "date_from": DAY.isoformat(), "date_to": (DAY + timedelta(days=30)).isoformat()},
+    ).json()  # fmt: skip
+    assert dates == [DAY.isoformat()]
+    slots = api.get(
+        "patient/slots",
+        params={"service_id": service["id"], "doctor_id": doctor["id"], "date": DAY.isoformat()},
+    ).json()
+    assert [s["start"][11:16] for s in slots] == ["10:00", "10:20", "10:40"]
+    return slots[0]
+
+
+def test_login_gives_md_clinic_with_branches_from_mydoc(api, server):
+    role = api.get("context").json()["roles"][0]
+    (clinic,) = role["clinics"]
+    assert clinic["id"] == "md"
+    assert [b["name"] for b in clinic["branches"]] == ["Первый филиал", "Второй Филиал"]
+    # Пациента нашли по телефону, ID в МИС — 777.
+    assert ("GET", "patients", {"phone": "77000000099"}) in server.requests
+
+
+def test_branches_have_their_own_services(api):
+    assert [s["name"] for s in api.get("patient/services").json()] == ["УЗИ почек"]
+    other = api.get("patient/services", headers={"X-Branch-Id": "md-19"}).json()
+    assert [s["name"] for s in other] == ["УЗИ почек (MD-2)"]
+
+
+def test_booking_goes_to_mydoc_once_per_key(api, server):
+    slot = first_slot(api)
+    key = {"Idempotency-Key": "live-1"}
+    booked = api.post("patient/bookings/confirm", json={"slot_id": slot["id"]}, headers=key)
+    assert booked.status_code == 200, booked.text
+    assert booked.json()["doctor"] == "Врач Тестовый"
+    again = api.post("patient/bookings/confirm", json={"slot_id": slot["id"]}, headers=key)
+    assert again.json()["id"] == booked.json()["id"]
+    posts = [r for r in server.requests if r[:2] == ("POST", "appointments")]
+    assert len(posts) == 1
+    body = posts[0][2]
+    # Источник взят из /patientsources по названию, а не захардкожен.
+    assert body["source"] == 54 and body["cl_id"] == 777 and body["country_id"] == 1
+    assert body["time_from"] == "10:00" and body["service_ids"] == "9369"
+    visits = api.get("patient/visits", params={"status": "upcoming"}).json()
+    assert [v["id"] for v in visits] == [booked.json()["id"]]
+
+
+def test_taken_slot_returns_alternatives(api, server):
+    slot = first_slot(api)
+    server.taken.add(f"{DAY}-36000")
+    response = api.post(
+        "patient/bookings/confirm", json={"slot_id": slot["id"]},
+        headers={"Idempotency-Key": "live-2"},
+    )  # fmt: skip
+    assert response.status_code == 409
+    starts = [s["start"][11:16] for s in response.json()["error"]["alternatives"]]
+    assert starts == ["10:20", "10:40"]
+
+
+def test_lost_response_is_found_in_journal(api, server):
+    slot = first_slot(api)
+    server.lose_next_post = True
+    key = {"Idempotency-Key": "live-3"}
+    lost = api.post("patient/bookings/confirm", json={"slot_id": slot["id"]}, headers=key)
+    assert lost.status_code == 200, lost.text  # шлюз спросил журнал МИС и нашёл запись
+    assert api.get("patient/bookings/status", headers=key).json()["id"] == lost.json()["id"]
+    assert len([r for r in server.requests if r[:2] == ("POST", "appointments")]) == 1
+
+
+def test_cancel_and_reschedule_call_mydoc(api, server):
+    slot = first_slot(api)
+    visit = api.post(
+        "patient/bookings/confirm", json={"slot_id": slot["id"]},
+        headers={"Idempotency-Key": "live-4"},
+    ).json()  # fmt: skip
+    new_slot = slot["id"][:-4] + "1040"
+    moved = api.post(
+        f"patient/visits/{visit['id']}/reschedule", json={"slot_id": new_slot},
+        headers={"Idempotency-Key": "live-5"},
+    )  # fmt: skip
+    assert moved.status_code == 200, moved.text
+    assert moved.json()["slot"]["start"][11:16] == "10:40"
+    patch = next(r for r in server.requests if r[0] == "PATCH")
+    assert patch[2]["time_from"] == "10:40"
+    cancelled = api.post(f"patient/visits/{visit['id']}/cancel",
+                         headers={"Idempotency-Key": "live-6"})  # fmt: skip
+    assert cancelled.json()["status"] == "cancelled"
+    assert any(r[0] == "DELETE" for r in server.requests)
+
+
+def test_history_shows_only_ready_exams_with_document(api):
+    history = api.get("patient/history").json()
+    assert len(history) == 1  # осмотр со status=0 скрыт
+    (entry,) = history
+    assert entry["conclusion"] == "Приём врача. Жалобы: нет"
+    assert entry["doctor"] == "Врач Тестовый"
+    (doc_id,) = entry["document_ids"]
+    text = api.get(f"patient/documents/{doc_id}/download").text
+    assert "Жалобы: нет" in text and "Пусто" not in text  # пустые пункты не выдумываем
+
+
+def test_md_patient_has_no_access_to_demo_clinic(api):
+    response = api.get(
+        "patient/services", headers={"X-Clinic-Id": "arai", "X-Branch-Id": "arai-center"}
+    )
+    assert response.status_code == 403
+
+
+def test_doctor_schedule_from_journal_and_local_protocol(mis, server):
+    with TestClient(app, base_url="http://testserver/api/v1/") as client:
+        login(client, "patient", PATIENT)
+        client.headers.update(MD)
+        visit = client.post(
+            "patient/bookings/confirm", json={"slot_id": first_slot(client)["id"]},
+            headers={"Idempotency-Key": "live-7"},
+        ).json()  # fmt: skip
+        login(client, "doctor", DOCTOR)
+        client.headers.update({**MD, "X-Role": "doctor"})
+        rows = client.get("doctor/schedule", params={"date": DAY.isoformat()}).json()
+        assert [(r["visit_id"], r["patient_name"]) for r in rows] == [(visit["id"], "Тест Т")]
+        other = client.get("doctor/schedule", params={"date": DAY.isoformat()},
+                           headers={"X-Branch-Id": "md-19"})  # fmt: skip
+        assert other.status_code == 403  # врачу дан только филиал 2
+
+
+def test_rate_limit_spaces_requests():
+    calls: list[float] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        import time
+
+        calls.append(time.monotonic())
+        return httpx.Response(200, json=ok([]))
+
+    async def run():
+        http = MyDocHttp("https://mydoc.test/api/", "t", min_interval=0.05,
+                         transport=httpx.MockTransport(handler))  # fmt: skip
+        for _ in range(3):
+            await http.get("branches")
+        await http.get("branches", ttl=60)
+        await http.get("branches", ttl=60)  # из кэша
+        await http.aclose()
+
+    import asyncio
+
+    asyncio.run(run())
+    assert len(calls) == 4
+    assert all(b - a >= 0.045 for a, b in pairwise(calls))
+
+
+def test_php_unserialize_counts_utf8_bytes():
+    assert seeing.unserialize('a:1:{i:0;s:4:"да";}') == {0: "да"}
+    assert seeing.group_lines(EXAM) == ["Жалобы: нет"]

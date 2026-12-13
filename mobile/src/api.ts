@@ -51,7 +51,9 @@ export function findCard(body: FirstLogin) {
 
 export async function environment() {
   const info = await fetch(root + "/health").then(r=>r.json());
+  // fake — только демо-МИС; live — клиники из live_clinics идут в API MyDoc, остальные — демо.
   const demo = info?.mydoc === "fake";
+  const live: string[] = info?.mydoc === "live" ? String(info?.live_clinics ?? "").split(",").filter(Boolean) : [];
   const local = new Date(Date.now()+5*3600*1000).toISOString().slice(0,10);
-  return {demo,today:demo ? process.env.EXPO_PUBLIC_DEMO_DATE || "2026-12-12" : local};
+  return {demo,live,today:demo ? process.env.EXPO_PUBLIC_DEMO_DATE || "2026-12-12" : local};
 }

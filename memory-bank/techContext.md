@@ -1,7 +1,7 @@
 # Tech Context — MyDoc
 
 ## Репозиторий
-- GitHub: `Jekibakai/MedTech` (приватный), remote `origin` = `git@github.com:Jekibakai/MedTech.git`, ветка `main`. На 2026-12-12 репозиторий пуст, первый коммит не сделан.
+- GitHub: `Jekibakai/MedTech` (на 2026-12-13 приватный — для сдачи нужен Public), remote `origin` = `git@github.com:Jekibakai/MedTech.git`, ветка `main`.
 - Локально: `/home/nurik/PycharmProjects/FastAPIProject` (Linux, PyCharm).
 - Python 3.12, менеджер пакетов **uv** (`uv sync`, `uv run …`). Зависимости: fastapi, uvicorn, httpx, openai, structlog, pydantic-settings; dev: pytest, pytest-asyncio, ruff.
 - Структура `app/`: `core/` (config, logging, redaction) · `ai/` (agent, tools, guardrails, prompts, context, summary, providers) · `domain/` (handoff) · `integrations/mydoc/` (client, models, fake) · `services/` (booking) · `main.py`. Корневой `main.py` — только реэкспорт для PyCharm.
@@ -11,7 +11,9 @@
 | Часть | Решение | Статус |
 |---|---|---|
 | Gateway / backend | Python 3.12+, FastAPI, uvicorn, httpx, pydantic-settings | есть каркас |
-| Мобильное приложение iOS + Android | **не выбран** — варианты: React Native (Expo) или Flutter | Q-03, решить на `/plan` |
+| Мобильное приложение iOS + Android | React Native + **Expo SDK 58**, TypeScript 5.9, Node 22 (`~/.local/opt/node22/bin`) | Q-03 ✅, SDK 58 — O-5 |
+| Сборки | iOS — Expo Go (`npx expo start --tunnel`), Android — APK через EAS (`mobile/eas.json`, профиль `preview`) | не собирались |
+| Хостинг шлюза | Render (`render.yaml`, Docker, Starter) или свой сервер с Compose + Caddy | O-2 — ждёт владельца |
 | Веб-панель Angime | из `Angime-master/frontend` (доп. объём) | Q-08 |
 | Речь → текст | Whisper через **Groq API** | ключ — Q-05 |
 | LLM (черновик протокола, сводки, чат) | провайдер из Angime `ai/providers` (OpenAI-совместимый API) | Q-06 |
@@ -21,7 +23,7 @@
 | Оплата | действующая интеграция WebKassa и Kaspi (на стороне MyDoc) | только статусы/документы |
 
 ## Внешние системы
-- **API МИС MyDoc** — источник данных: расписание, услуги, врачи, филиалы, карты, шаблоны, протоколы, документы, анализы, бонусы, платежи, медиа (УЗИ, в т.ч. пришедшие по e-mail). Документация — Q-01. Интеграция **не проверена** на действующем API.
+- **API МИС MyDoc v1.1** — `https://api.my-doc.kz/api/`, документация на корне домена. Токен подписчика в заголовке `Authorization` без `Bearer`, лимит 1 запрос / 2 с (у тестового выше), время Asia/Almaty без смещения. Реализовано только GET + перечисленные POST/PATCH/DELETE (`/patients`, `/appointments`, `/payments`). Тестовый подписчик «MD», филиалы 2 и 19, график до 25.12.2026. Входа, записи осмотра, смены статуса приёма, бонусов в API нет (Q-20, Q-21). Интеграция **проверена** 2026-12-13 — см. `activeContext.md`.
 - **Angime** — исходники `Angime-master.zip` (у владельца). Распакованная копия для чтения: `/tmp/claude-1000/s/681978280659/scratchpad/angime_src/Angime-master` (временная, может исчезнуть — исходник у владельца).
 
 ## Что взято из Angime (`backend/app`) — перенесено 2026-12-12, см. `tasks.md`
