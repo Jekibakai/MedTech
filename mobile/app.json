@@ -1,47 +1,82 @@
 {
   "expo": {
     "name": "MyDoc",
-    "slug": "mydoc-mobile",
-    "scheme": "mydoc",
-    "version": "0.1.0",
+    "slug": "mydoc",
+    "version": "1.0.0",
     "orientation": "portrait",
-    "userInterfaceStyle": "light",
+    "icon": "./assets/images/mydoc.png",
+    "web": {
+      "favicon": "./assets/images/mydoc-favicon.png"
+    },
+    "scheme": "mydoc",
+    "locales": {
+      "ru": "./src/i18n/permissions.ru.json",
+      "kk": "./src/i18n/permissions.kk.json"
+    },
+    "userInterfaceStyle": "dark",
     "ios": {
-      "bundleIdentifier": "kz.mydoc.followup",
-      "supportsTablet": true
+      "bundleIdentifier": "kz.mydoc.app",
+      "supportsTablet": false,
+      "config": {
+        "usesNonExemptEncryption": false
+      }
     },
     "android": {
-      "package": "kz.mydoc.followup",
+      "package": "kz.mydoc.app",
+      "adaptiveIcon": {
+        "backgroundColor": "#9061F4",
+        "foregroundImage": "./assets/images/mydoc-pulse.png",
+        "monochromeImage": "./assets/images/mydoc-pulse.png"
+      },
       "permissions": [
-        "android.permission.RECORD_AUDIO"
-      ]
+        "android.permission.INTERNET",
+        "android.permission.ACCESS_NETWORK_STATE"
+      ],
+      "predictiveBackGestureEnabled": false
     },
     "plugins": [
+      "expo-router",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#15121F",
+          "image": "./assets/images/mydoc-mark.png",
+          "imageWidth": 76
+        }
+      ],
       "expo-secure-store",
+      "expo-localization",
+      "expo-sharing",
       [
         "expo-audio",
         {
-          "microphonePermission": "Разрешите MyDoc использовать микрофон, чтобы записать голосовое сообщение или беседу с согласия пациента."
+          "microphonePermission": "Запись приёма с согласия пациента / Пациенттің келісімімен қабылдауды жазу",
+          "enableBackgroundRecording": false,
+          "enableBackgroundPlayback": false
         }
       ],
       "expo-asset",
+      "./scripts/with-local-gateway.js",
       [
         "expo-camera",
         {
-          "cameraPermission": "Разрешите MyDoc использовать камеру для съёмки документов и сканирования QR-кода.",
+          "cameraPermission": "MyDoc использует камеру для съёмки документов и сканирования QR-кода.",
           "recordAudioAndroid": false
         }
       ],
       [
         "expo-image-picker",
         {
-          "cameraPermission": "Разрешите MyDoc использовать камеру для съёмки документов и сканирования QR-кода.",
-          "photosPermission": "Разрешите MyDoc выбрать снимок документа.",
+          "cameraPermission": "MyDoc использует камеру для съёмки документов и сканирования QR-кода.",
+          "photosPermission": "MyDoc открывает галерею, чтобы вы выбрали снимок документа.",
           "microphonePermission": false
         }
       ],
-      "expo-font",
-      "expo-sharing"
-    ]
+      "expo-font"
+    ],
+    "experiments": {
+      "typedRoutes": true,
+      "reactCompiler": true
+    }
   }
 }

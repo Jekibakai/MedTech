@@ -1,0 +1,7 @@
+{
+  "ios": {
+    "NSMicrophoneUsageDescription": "MyDoc использует микрофон для записи приёма с согласия пациента и диктовки итога врача.",
+    "NSCameraUsageDescription": "MyDoc использует камеру для съёмки документов и сканирования QR-кода.",
+    "NSPhotoLibraryUsageDescription": "MyDoc открывает галерею, чтобы вы выбрали снимок документа."
+  }
+}

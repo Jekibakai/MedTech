@@ -1,0 +1,203 @@
+import { useQueryClient } from '@tanstack/react-query';
+import { usePreventRemove } from 'expo-router/react-navigation';
+import { type ComponentRef, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Alert, StyleSheet, type TextInput, View } from 'react-native';
+
+import { api, unwrap } from '@/api/client';
+import { ApiError } from '@/api/errors';
+import { formatDateTime } from '@/domain/format';
+import { AppText, Button, Card, Field, InfoRow, Notice } from '@/ui/components';
+import { colors, spacing } from '@/ui/theme';
+
+import { readProtocol, useChart, useDoctor, useDoctorAction, type Visit } from './data';
+import { Download } from './Download';
+import { applyDraft, missingFields, sameContent, type Fields, type Images, type Protocol, type Template } from './model';
+import { Recorder } from './Recorder';
+import { Signature } from './Signature';
+import { ActionResult, Page } from './ui';
+
+type Props = { visit: Visit; templates: Template[]; initial: Protocol | null };
+type Operation = 'save' | 'sign' | 'publish';
+
+export function ProtocolEditor({ visit, templates, initial }: Props) {
+  const { t } = useTranslation();
+  const d = useDoctor();
+  const queryClient = useQueryClient();
+  const chart = useChart(d, visit.patient_id);
+  const action = useDoctorAction();
+  const [saved, setSaved] = useState(initial);
+  const [templateId, setTemplateId] = useState(initial?.content.template_id);
+  const [fields, setFields] = useState<Fields>(initial?.content.fields ?? {});
+  const [draft, setDraft] = useState(false);
+  const [record, setRecord] = useState<{ target?: string }>();
+  const [validated, setValidated] = useState(false);
+  const [conflict, setConflict] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const summary = useRef<ComponentRef<typeof TextInput>>(null);
+  const template = templates.find(item => item.id === templateId);
+  const prefill = saved?.prefill ?? visit.prefill!;
+  const visit_id = visit.visit_id;
+  const doc = chart.isSuccess && saved && chart.data.documents.find(file =>
+    file.visit_id === visit_id && file.id === saved.id);
+  const published = saved?.status === 'published';
+  const locked = action.locked || published || conflict;
+  const content = { template_id: templateId ?? '', fields };
+  const clean = saved && sameContent(saved.content, content);
+  const serverMissing = action.error instanceof ApiError ? action.error.body?.error.missing_fields : undefined;
+  const missing = serverMissing ?? (template && validated ? missingFields(template, fields) : []);
+  const dirty = saved ? !clean : Object.values(fields).some(Boolean);
+  usePreventRemove(!leaving && (dirty || action.locked), ({ repeat }) => {
+    if (action.busy) return;
+    confirm(t('doctor.leave'), () => {
+      setLeaving(true);
+      repeat();
+    });
+  });
+
+  function commit(kind: Operation, images?: Images) {
+    if (!template || locked) return;
+    if (kind === 'save') {
+      setValidated(true);
+      if (missingFields(template, fields).length) return;
+    }
+    void action.execute(async (key, checking) => {
+      const params = { header: { ...d.header, 'Idempotency-Key': key }, path: { visit_id } };
+      // Check the exact revision before signing/publishing, and reconcile a lost response.
+      const current = await readProtocol(d, visit_id);
+      const matches = current && sameContent(current.content, content);
+      const done = checking && matches && (kind === 'save' ||
+        (kind === 'sign' ? current.signed : current.status === 'published'));
+      if (!done && (current?.updated_at !== saved?.updated_at || current?.signed !== saved?.signed ||
+          current?.status !== saved?.status || (current && saved && !sameContent(current.content, saved.content)))) {
+        setConflict(true);
+        return;
+      }
+      let next = current;
+      if (!done) {
+        if (kind === 'save') {
+          next = await unwrap(api.PUT('/api/v1/doctor/visits/{visit_id}/protocol', { params, body: content }));
+        } else if (kind === 'sign' && images) {
+          next = await unwrap(api.POST('/api/v1/doctor/visits/{visit_id}/protocol/sign', { params, body: images }));
+        } else if (kind === 'publish') {
+          next = await unwrap(api.POST('/api/v1/doctor/visits/{visit_id}/protocol/publish', { params }));
+        }
+      }
+      if (!next) return;
+      setSaved(next);
+      setFields(next.content.fields);
+      setValidated(false);
+      setDraft(false);
+      await queryClient.invalidateQueries({ queryKey: [...d.key, 'chart', visit.patient_id] });
+    });
+  }
+
+  function choose(id?: string) {
+    setFields({});
+    setTemplateId(id);
+    setDraft(false);
+    setValidated(false);
+    action.clear();
+  }
+
+  function confirm(title: string, onPress: () => void) {
+    Alert.alert(title, undefined, [
+      { text: t('common.back'), style: 'cancel' },
+      { text: t('doctor.confirm'), onPress },
+    ]);
+  }
+
+  return (
+    <Page>
+      <Card glow>
+        <AppText variant="title">{prefill.patient_name}</AppText>
+        <AppText style={styles.service}>{[visit.service, formatDateTime(visit.slot.start)].join(' · ')}</AppText>
+        <View style={styles.columns}>
+          <View style={styles.column}>
+            <InfoRow label={t('visits.doctor')} value={prefill.doctor_name} />
+          </View>
+          <View style={styles.column}>
+            <InfoRow label={t('visits.clinic')} value={[prefill.clinic_name, d.place.branch.name].join(' · ')} />
+          </View>
+        </View>
+      </Card>
+      {!template ? (
+        <View style={styles.group}>
+          <AppText variant="subtitle">{t('doctor.template')}</AppText>
+          {saved || !templates.length ? <Notice text={t('doctor.noTemplate')} /> :
+            templates.map(item => <Button icon="document-text-outline" key={item.id} title={item.name} variant="secondary" onPress={() => choose(item.id)} />)}
+        </View>
+      ) : (
+        <>
+          <View style={styles.group}>
+            <AppText variant="subtitle">{template.name}</AppText>
+            {!saved && <Button title={t('doctor.switchTemplate')} variant="secondary" disabled={locked}
+              onPress={() => Object.values(fields).some(Boolean) ?
+                confirm(t('doctor.discard'), () => choose()) : choose()} />}
+            {!published && <Button icon="mic-outline" title={t('doctor.record')} disabled={locked} onPress={() => setRecord({})} />}
+            {draft && <Notice text={t('doctor.review')} />}
+            {clean && <Notice text={t(`doctor.${saved.status}`)} />}
+            {saved?.signed && <Notice text={t(clean ? 'doctor.signed' : 'doctor.resign')} />}
+          </View>
+          {template.fields.map(f => {
+            const isSummary = f.id === 'conclusion';
+            const invalid = missing.includes(f.id);
+            const empty = !fields[f.id]?.trim();
+            const flagged = invalid || (empty && draft);
+            const multiline = f.format === 'multiline';
+            return (
+              <View key={f.id} style={styles.field}>
+                {isSummary && <AppText variant="subtitle">{t('doctor.summaryTitle')}</AppText>}
+                {isSummary && !published && (
+                  <View style={styles.columns}>
+                    <View style={styles.column}>
+                      <Button icon="pencil-outline" title={t('doctor.write')} disabled={locked} variant="secondary" onPress={() => summary.current?.focus()} />
+                    </View>
+                    <View style={styles.column}>
+                      <Button icon="mic-outline" title={t('doctor.dictate')} disabled={locked} variant="secondary" onPress={() => setRecord({ target: f.id })} />
+                    </View>
+                  </View>
+                )}
+                <Field label={f.required ? t('doctor.required', { label: f.label }) : f.label}
+                  ref={isSummary ? summary : undefined}
+                  error={flagged ? t(invalid ? 'common.required' : 'doctor.blank') : undefined}
+                  multiline={multiline} editable={!locked} value={fields[f.id] ?? ''}
+                  keyboardType={f.format === 'number' ? 'decimal-pad' : 'default'}
+                  onChangeText={value => {
+                    action.clear();
+                    setFields(old => ({ ...old, [f.id]: value }));
+                  }}
+                  style={multiline && styles.multiline} />
+              </View>
+            );
+          })}
+          {!!missing.length && <Notice tone="error" text={t('doctor.missing')} />}
+          {!published && !clean && <Button icon="checkmark-outline" loading={action.busy} disabled={locked} title={t('common.save')} onPress={() => commit('save')} />}
+          {clean && !published && !saved.signed && <Signature locked={locked} onSign={images => commit('sign', images)} />}
+          {clean && !published && <Button title={t('doctor.publish')} loading={action.busy} disabled={locked}
+            onPress={() => confirm(t(saved.signed ? 'doctor.confirmPublish' : 'doctor.unsigned'), () => commit('publish'))} />}
+          {conflict && <Notice tone="error" text={t('doctor.conflict')} />}
+          <ActionResult action={action} />
+          {clean && doc && <Download patientId={visit.patient_id} doc={doc} />}
+          {record && <Recorder visitId={visit_id} template={template} target={record.target}
+            onClose={() => setRecord(undefined)}
+            onDraft={values => {
+              action.clear();
+              setFields(old => applyDraft(template, old, values, record.target));
+              setDraft(true);
+              setRecord(undefined);
+            }} />}
+        </>
+      )}
+    </Page>
+  );
+}
+
+const styles = StyleSheet.create({
+  service: { color: colors.primary, fontWeight: '500' },
+  columns: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  column: { flexGrow: 1, flexBasis: 176 },
+  group: { paddingVertical: spacing.sm, gap: spacing.md },
+  field: { gap: spacing.sm },
+  multiline: { minHeight: 112, textAlignVertical: 'top' },
+});

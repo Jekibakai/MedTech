@@ -8,6 +8,7 @@ dependencies = [
     "openai>=3.68.0",
     "pydantic-settings>=2.16.4",
     "structlog>=26.1.0",
+    "tzdata>=2026.6",
     "uvicorn>=0.56.0",
 ]
 
