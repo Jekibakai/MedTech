@@ -5,7 +5,8 @@ import { useTranslation } from "react-i18next";
 import { AppState } from "react-native";
 
 import { api, unwrap } from "@/api/client";
-import { setContext, updateAccess, useSession } from "@/session/store";
+import { switchContext } from "@/session/actions";
+import { updateAccess, useSession } from "@/session/store";
 
 import { environment, newKey, raw, sameScope, scopes } from "./api";
 import { Context, type AppCtx } from "./context";
@@ -70,7 +71,9 @@ export function FollowupProvider({ scope, children }: { scope: Scope; children: 
     if (!target) { refresh(); return; }
     if (sameScope(scope, target)) { go(page); return; }
     // Другой филиал: данные прежнего контекста удаляются, права сверяет сервер.
-    void setContext({ role: target.role, clinicId, branchId }).then(() => router.push(pageHref(target.role, page)));
+    switchContext({ role: target.role, clinicId, branchId })
+      .then(() => router.push(pageHref(target.role, page)))
+      .catch(() => refresh());
   }, [session, scope, go, refresh]);
 
   const value: AppCtx = {

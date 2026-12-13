@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { addDays, formatDate, isoDate } from '@/domain/format';
-import { setContext } from '@/session/store';
+import { switchContext } from '@/session/actions';
 import { AppText, Button, Card, Eyebrow, Field, Notice, Screen } from '@/ui/components';
 import { colors, radius, spacing } from '@/ui/theme';
 
@@ -68,7 +68,7 @@ export function Schedule({ mode }: { mode: 'today' | 'schedule' | 'patients' }) 
                   setSwitching(true);
                   setFailed(false);
                   try {
-                    await setContext({ role: 'doctor', clinicId: o.clinicId, branchId: o.branchId });
+                    await switchContext({ role: 'doctor', clinicId: o.clinicId, branchId: o.branchId });
                     setSelect(false);
                   } catch { setFailed(true); } finally { setSwitching(false); }
                 }} />

@@ -15,6 +15,7 @@ import { Download } from './Download';
 import { applyDraft, missingFields, sameContent, type Fields, type Images, type Protocol, type Template } from './model';
 import { Recorder } from './Recorder';
 import { Signature } from './Signature';
+import { TrackPrescriptions } from './TrackPrescriptions';
 import { ActionResult, Page } from './ui';
 
 type Props = { visit: Visit; templates: Template[]; initial: Protocol | null };
@@ -179,6 +180,7 @@ export function ProtocolEditor({ visit, templates, initial }: Props) {
           {conflict && <Notice tone="error" text={t('doctor.conflict')} />}
           <ActionResult action={action} />
           {clean && doc && <Download patientId={visit.patient_id} doc={doc} />}
+          {published && clean && <TrackPrescriptions d={d} visitId={visit_id} fields={saved.content.fields} />}
           {record && <Recorder visitId={visit_id} template={template} target={record.target}
             onClose={() => setRecord(undefined)}
             onDraft={values => {

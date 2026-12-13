@@ -1,5 +1,8 @@
 import { Stack } from 'expo-router';
 import { useTranslation } from 'react-i18next';
+import { View } from 'react-native';
+
+import { ReminderBanner } from '@/patient/ReminderBanner';
 
 import { colors } from '@/ui/theme';
 
@@ -7,6 +10,7 @@ import { colors } from '@/ui/theme';
 export default function PatientLayout() {
   const { t } = useTranslation();
   return (
+    <View style={{ flex: 1 }}>
     <Stack
       screenOptions={{
         headerBackTitle: t('common.back'),
@@ -38,5 +42,7 @@ export default function PatientLayout() {
       <Stack.Screen name="payments" options={{ title: t('payments.title') }} />
       <Stack.Screen name="followup" options={{ title: t('followup.title') }} />
     </Stack>
+    <ReminderBanner />
+    </View>
   );
 }

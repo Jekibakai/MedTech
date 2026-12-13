@@ -11,6 +11,7 @@ import {
   endSession,
   listContexts,
   restoreSession,
+  setContext,
   startSession,
   updateAccess,
 } from './store';
@@ -60,4 +61,16 @@ export async function signOut(): Promise<void> {
   }
   await endSession(false);
   clearDownloads();
+}
+
+/**
+ * Смена роли, клиники или филиала (стр. 12): сервер заново проверяет права на выбор
+ * через `GET /context/current`, и только после ответа приложение переключает кабинет.
+ * Ошибка (нет прав, нет связи с МИС) пробрасывается — прежний контекст остаётся.
+ */
+export async function switchContext(next: SelectedContext): Promise<void> {
+  await unwrap(api.GET('/api/v1/context/current', {
+    params: { header: { 'X-Role': next.role, 'X-Clinic-Id': next.clinicId, 'X-Branch-Id': next.branchId } },
+  }));
+  await setContext(next);
 }

@@ -3,10 +3,11 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
-import { signOut } from '@/session/actions';
-import { type Role, setContext, useSession } from '@/session/store';
+import { signOut, switchContext } from '@/session/actions';
+import { type Role, useSession } from '@/session/store';
 import { Logo } from '@/ui/Brand';
-import { AppText, Button, Card, Screen } from '@/ui/components';
+import { AppText, Button, Card, Notice, Screen } from '@/ui/components';
+import { errorText } from '@/ui/errorText';
 import { FeatureList } from '@/ui/FeatureList';
 import { colors, radius, spacing } from '@/ui/theme';
 
@@ -21,6 +22,7 @@ export default function SelectContext() {
   const roles = session.status === 'signedIn' ? session.access.roles : [];
   const [role, setRole] = useState<Role | null>(() => (roles.length === 1 ? roles[0].role : null));
   const [saving, setSaving] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
 
   if (session.status !== 'signedIn') return null;
   const roleAccess = roles.find((item) => item.role === role);
@@ -28,8 +30,11 @@ export default function SelectContext() {
   async function choose(clinicId: string, branchId: string) {
     if (!role) return;
     setSaving(branchId);
+    setError(null);
     try {
-      await setContext({ role, clinicId, branchId });
+      await switchContext({ role, clinicId, branchId });
+    } catch (e) {
+      setError(e);
     } finally {
       setSaving(null);
     }
@@ -61,6 +66,7 @@ export default function SelectContext() {
       <AppText muted>
         {t(`roles.${roleAccess.role}`)} · {t('context.clinicHint')}
       </AppText>
+      {!!error && <Notice tone="error" text={errorText(error, t)} />}
       {roleAccess.clinics.map((clinic) => (
         <Card key={clinic.id} glow>
           <View style={styles.clinic}>
