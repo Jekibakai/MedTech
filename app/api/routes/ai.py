@@ -69,20 +69,32 @@ class ChatReply(BaseModel):
     planner: PlanSearch | None = None
 
 
-def offer_summary(offers: list[Offer], language: str) -> str:
-    """Берём весь вариант из одной записи МИС, включая цену, адрес и врача."""
-    lines = []
-    for offer in offers:
-        price = f"{Decimal(offer.price):,f}".replace(",", " ")
-        lines.append(
-            f"{offer.date:%d.%m} {offer.time} · {offer.clinic}, {offer.branch} · "
-            f"{offer.doctor} · {offer.service} · {price} ₸"
-        )
-    lines.append(
-        "Уақытты таңдап, жазылуды растаңыз."
-        if language == "kk"
-        else "Выберите время и подтвердите запись."
+ASK_PRICE = {
+    "ru": "цену уточните у администратора",
+    "kk": "бағасын әкімшіден нақтылаңыз",
+}
+
+
+def _offer_line(offer: Offer, price: str) -> str:
+    return (
+        f"{offer.date:%d.%m} {offer.time} · {offer.clinic}, {offer.branch} · "
+        f"{offer.doctor} · {offer.service} · {price}"
     )
+
+
+def offer_summary(offers: list[Offer], unpriced: list[Offer], language: str) -> str:
+    """Берём весь вариант из одной записи МИС, включая цену, адрес и врача.
+
+    Вариант без цены в МИС показываем без кнопки и с просьбой уточнить цену (правило 6).
+    """
+    lines = [_offer_line(o, f"{Decimal(o.price):,f}".replace(",", " ") + " ₸") for o in offers]
+    lines += [_offer_line(o, ASK_PRICE[language]) for o in unpriced]
+    if offers:
+        lines.append(
+            "Уақытты таңдап, жазылуды растаңыз."
+            if language == "kk"
+            else "Выберите время и подтвердите запись."
+        )
     return "\n".join(lines)
 
 
@@ -141,8 +153,9 @@ async def chat(
             reply=HANDOFF_REPLY[body.language], offers=[], handoff_reason=result.handoff_reason
         )
     offers = [Offer(**o) for o in result.offers]
+    unpriced = [Offer(**o) for o in result.unpriced]
     return ChatReply(
-        reply=offer_summary(offers, body.language) if offers else result.text,
+        reply=offer_summary(offers, unpriced, body.language) if offers or unpriced else result.text,
         offers=offers,
         handoff_reason=None,
     )
