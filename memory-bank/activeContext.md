@@ -119,7 +119,10 @@ A4 · 2026-12-12. Ветка `a/clinics`. Сверка шагов 1–5 на о�
   - **A** — ревью контракта (`DraftRequest.field_id`, `origin: summary`, коды голоса в `Error.code`) и `live/client.py` (`voice_*` перечитывают визит md);
   - **B** — правлены `mobile/src/doctor/{audio.ts,Recorder.tsx,ProtocolEditor.tsx,model.ts}`, i18n, `followup/stages/Stage5.tsx`; `EXPO_PUBLIC_DOCTOR_DRAFT_PATH` удалена;
   - **демо** — пациент даёт согласие в сопровождении («Согласие»), шлюз с `ALLOW_EXTERNAL_MEDICAL_AI=true`; без телефона: `PYTHONPATH=. uv run python scripts/live_voice_demo.py <wav>`.
-- Следующий фокус C: проверка 6.1 на телефонах; шаг 4 C1 (чат на живом MyDoc — настройки MyDoc уже в `.env`); дальше 6.3/6.6 или 7.3 по `tasks.md`.
+- 2026-12-13 · C3 (6.4) заархивирован — `archive/archive-C3-6.4-intake-summary.md`, ветка `c/6.4-intake-summary` не закоммичена. Другим потокам:
+  - **A:** контракт +3 операции (`GET/POST /patient/visits/{visit_id}/intake`, `GET /doctor/visits/{visit_id}/intake`) и схемы `IntakeAnswers`, `IntakeInput`, `IntakeAttachment`, `SummaryItem`, `IntakeSummary`, `Intake` — нужен PR с ревью. `MyDocClient` расширен `IntakeClient` (`intake`, `intake_files`, `intake_operation`, `save_intake`), `DemoStore.intakes`; в `live/client.py` — обёртки с `_sync_visit`. `voice._summary_safe` → `summary_safe`, `NEGATIONS` расширены. Анкета в памяти шлюза (Q-13).
+  - **B:** `patient/intake.tsx` переписан на шлюз (загрузка файлов через 3.12 до отправки, ключ до ответа, 409 без потери черновика); в `doctor/chart.tsx` строки-заглушки заменены на `doctor/IntakeCard.tsx`; новые ключи i18n (`extra.*`, `doctor.intake*`, `doctor.section_*`); `Button` получил необязательный `accessibilityLabel`; `schema.ts` перегенерирован. Ошибка: 409 `state_conflict` — в enum `Error.code` её нет, проверяем `status`. Правку согласовать.
+- Следующий фокус C: ревью PR 6.4 (A, B); проверка 6.1 и 6.4 на телефонах; шаг 4 C1 (чат на живом MyDoc); дальше 6.3/6.6 или 7.3 по `tasks.md`.
 
 ## Состояние проекта при инициализации Memory Bank
 - ТЗ «MyDoc-Angime-v31.docx» разобрано → `reference/tz-mydoc-angime-v31.md`; этапы и задачи — `tasks.md`.

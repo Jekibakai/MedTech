@@ -27,6 +27,7 @@ from dataclasses import dataclass, replace
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 
+from app.domain import intake as it
 from app.domain import voice as v
 from app.domain.identity import Profile
 from app.integrations.mydoc.client import (
@@ -1153,6 +1154,29 @@ class LiveMyDocClient(FakeMyDocClient):
     ) -> v.Draft:
         await self._sync_visit(ctx, visit_id)
         return await super().review_voice_draft(ctx, visit_id, cmd, key)
+
+    # Анкета (6.4): API MyDoc анкет не хранит (Q-13) — в памяти шлюза, визит перечитываем.
+    async def intake(self, ctx: RequestContext, visit_id: str) -> it.Intake:
+        await self._sync_visit(ctx, visit_id)
+        return await super().intake(ctx, visit_id)
+
+    async def intake_operation(
+        self, ctx: RequestContext, visit_id: str, data: it.IntakeInput, key: str, digest: str
+    ) -> it.Intake | None:
+        await self._sync_visit(ctx, visit_id)
+        return await super().intake_operation(ctx, visit_id, data, key, digest)
+
+    async def save_intake(
+        self,
+        ctx: RequestContext,
+        visit_id: str,
+        data: it.IntakeInput,
+        key: str,
+        digest: str,
+        summary: it.IntakeSummary,
+    ) -> it.Intake:
+        await self._sync_visit(ctx, visit_id)
+        return await super().save_intake(ctx, visit_id, data, key, digest, summary)
 
 
 __all__ = ["CLINIC", "InvalidCredentialsError", "LiveAccount", "LiveMyDocClient"]
