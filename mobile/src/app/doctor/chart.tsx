@@ -4,6 +4,7 @@ import { StyleSheet, View } from 'react-native';
 
 import { useChart, useDoctor, useTemplates, useVisit } from '@/doctor/data';
 import { Download } from '@/doctor/Download';
+import { IntakeCard } from '@/doctor/IntakeCard';
 import type { Document, Protocol, Template } from '@/doctor/model';
 import { AppointmentInfo, Loading, Page } from '@/doctor/ui';
 import { formatDate, formatDateTime } from '@/domain/format';
@@ -52,10 +53,7 @@ export default function ChartScreen() {
         {d.can('protocols') && <Button icon="create-outline" title={t('doctor.start')}
           onPress={() => router.push({ pathname: '/doctor/protocol', params: { date, visitId: visit.visit_id } })} />}
       </Card>
-      <Card style={styles.overview}>
-        <View style={styles.item}><InfoRow label={t('doctor.intake')} value={null} /></View>
-        <View style={styles.item}><InfoRow label={t('doctor.summary')} value={null} /></View>
-      </Card>
+      <IntakeCard visitId={visit.visit_id} patientId={data.patient_id} documents={data.documents} />
       <AppText variant="subtitle" style={styles.title}>{t('history.title')}</AppText>
       {!data.history.length && <AppText muted>{t('history.empty')}</AppText>}
       {data.history.map(entry => {

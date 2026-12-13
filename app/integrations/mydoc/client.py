@@ -29,6 +29,7 @@ from app.domain.opinions import (
 )
 from app.domain.visit_support import SupportCommand, VisitSupport
 from app.integrations.mydoc.clinic_care import ClinicCareClient
+from app.integrations.mydoc.intake import IntakeClient
 from app.integrations.mydoc.models import (
     Access,
     Booking,
@@ -99,7 +100,9 @@ class UploadResult:
     sha256: str
 
 
-class MyDocClient(SharingClient, VoiceClient, PlannerClient, ClinicCareClient, Protocol):
+class MyDocClient(
+    SharingClient, VoiceClient, IntakeClient, PlannerClient, ClinicCareClient, Protocol
+):
     async def opinion_specialists(self, ctx: RequestContext) -> list[Specialist]: ...
 
     async def opinions(self, ctx: RequestContext) -> list[Opinion]: ...

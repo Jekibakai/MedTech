@@ -79,9 +79,11 @@ export function Card({ children, style, glow }: { children: ReactNode; style?: V
 }
 
 export function Button({
-  title, onPress, variant = 'primary', loading = false, disabled = false, icon,
+  title, onPress, variant = 'primary', loading = false, disabled = false, icon, accessibilityLabel,
 }: {
   title: string;
+  /** Подпись для экранного диктора, если одинаковых кнопок несколько (например, «Удалить: файл»). */
+  accessibilityLabel?: string;
   onPress: () => void;
   variant?: 'primary' | 'secondary';
   loading?: boolean;
@@ -94,7 +96,7 @@ export function Button({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={title}
+      accessibilityLabel={accessibilityLabel ?? title}
       accessibilityState={{ disabled: inactive, busy: loading }}
       aria-busy={loading}
       disabled={inactive}

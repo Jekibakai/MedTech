@@ -2155,6 +2155,99 @@ paths:
         '409': {$ref: '#/components/responses/CareConflict'}
         '422': {$ref: '#/components/responses/Validation'}
         '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/patient/visits/{visit_id}/intake:
+    get:
+      tags: [Анкета]
+      summary: Отправленная анкета пациента
+      description: |
+        Последняя версия, которую пациент отправил врачу (6.4). До первой отправки — `version: 0`,
+        `answers`, `summary` и `submitted_at` пустые. Черновик хранится только на телефоне.
+        Анкета не сохраняется в MyDoc (Q-13): демо-МИС и память шлюза.
+      operationId: patient_intake_api_v1_patient_visits__visit_id__intake_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/CarePathVisitId'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Intake'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    post:
+      tags: [Анкета]
+      summary: Отправить анкету врачу
+      description: |
+        Анкета отправляется целиком и создаёт новую версию. `expected_version` — текущая версия
+        из GET (первая отправка — 0), иначе 409. Повтор с тем же `Idempotency-Key` и телом
+        возвращает прежний ответ; тот же ключ с другим телом — 422. После 503 повторите POST
+        с тем же ключом — шлюз сначала проверит, сохранена ли отправка.
+        `attachment_ids` — только `Document.id` загрузок пациента (`POST /patient/uploads`) в клинике
+        визита, иначе 422. Сводку строят правила: жалобы, препараты и аллергии — дословно
+        и целиком. ИИ может лишь переставить слова в цели и вопросах — только при `ai_consent`
+        и включённой на шлюзе внешней обработке; отказ модели не мешает отправке.
+      operationId: submit_intake_api_v1_patient_visits__visit_id__intake_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/CarePathVisitId'}
+      - {$ref: '#/components/parameters/IdempotencyKey'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/IntakeInput'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Intake'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/CareConflict'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/doctor/visits/{visit_id}/intake:
+    get:
+      tags: [Анкета]
+      summary: Анкета и сводка к приёму
+      description: |
+        Врач визита в его филиале с функцией `chart`. Видна только отправленная пациентом версия.
+        Файл, к которому у врача нет доступа в этом филиале, приходит с `available: false`,
+        без названия и с условным `document_id` вида `hidden-N`; строка сводки — с пустым
+        `text`, в `answers.attachment_ids` его нет.
+      operationId: doctor_intake_api_v1_doctor_visits__visit_id__intake_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/CarePathVisitId'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Intake'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
   /api/v1/patient/planner/check:
     post:
       tags: [За один приезд]
@@ -5094,6 +5187,103 @@ components:
       additionalProperties: false
       type: object
       required: [action, wellbeing, activity]
+    IntakeAnswers:
+      description: Ответы анкеты. Пустое поле без отметки «нет» попадает в `IntakeSummary.missing`.
+      properties:
+        goal: {type: string, maxLength: 300, minLength: 1}
+        complaints: {type: string, maxLength: 2000, default: ''}
+        medications: {type: string, maxLength: 2000, default: ''}
+        no_medications: {type: boolean, default: false, description: 'Пациент указал, что не принимает препаратов; несовместимо с непустым `medications`.'}
+        allergies: {type: string, maxLength: 2000, default: ''}
+        no_allergies: {type: boolean, default: false, description: 'Пациент указал, что аллергий нет; несовместимо с непустым `allergies`.'}
+        questions: {type: string, maxLength: 2000, default: ''}
+        attachment_ids:
+          items: {type: string, maxLength: 160, minLength: 1, pattern: ^\S+$}
+          type: array
+          maxItems: 10
+        ai_consent: {type: boolean, default: false, description: 'Согласие на пересказ цели, жалоб и вопросов внешним ИИ.'}
+      additionalProperties: false
+      type: object
+      required: [goal]
+    IntakeInput:
+      properties:
+        goal: {type: string, maxLength: 300, minLength: 1}
+        complaints: {type: string, maxLength: 2000, default: ''}
+        medications: {type: string, maxLength: 2000, default: ''}
+        no_medications: {type: boolean, default: false}
+        allergies: {type: string, maxLength: 2000, default: ''}
+        no_allergies: {type: boolean, default: false}
+        questions: {type: string, maxLength: 2000, default: ''}
+        attachment_ids:
+          items: {type: string, maxLength: 160, minLength: 1, pattern: ^\S+$}
+          type: array
+          maxItems: 10
+        ai_consent: {type: boolean, default: false}
+        expected_version: {type: integer, minimum: 0.0}
+      additionalProperties: false
+      type: object
+      required: [goal, expected_version]
+    IntakeAttachment:
+      properties:
+        document_id: {type: string}
+        name:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+        available: {type: boolean}
+      type: object
+      required: [document_id, name, available]
+    SummaryItem:
+      description: Строка сводки. Источник — ответ раздела `section` или файл `document_id`.
+      properties:
+        section:
+          type: string
+          enum: [goal, complaints, medications, allergies, questions, attachments]
+        text: {type: string}
+        document_id:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+        stated_none: {type: boolean, default: false, description: 'Пациент указал «нет» — это ответ, а не пропуск.'}
+        rephrased: {type: boolean, default: false, description: 'Пересказ ИИ (цель или вопрос), проверенный по своей строке ответа. Отметка — на каждой строке; `origin: ai` значит, что пересказана хотя бы одна.'}
+      type: object
+      required: [section, text]
+    IntakeSummary:
+      properties:
+        origin:
+          type: string
+          enum: [rules, ai]
+        items:
+          items: {$ref: '#/components/schemas/SummaryItem'}
+          type: array
+        missing:
+          items:
+            type: string
+            enum: [goal, complaints, medications, allergies, questions, attachments]
+          type: array
+      type: object
+      required: [origin, items, missing]
+    Intake:
+      properties:
+        visit_id: {type: string}
+        version: {type: integer}
+        submitted_at:
+          anyOf:
+          - {type: string, format: date-time}
+          - {type: 'null'}
+        answers:
+          anyOf:
+          - {$ref: '#/components/schemas/IntakeAnswers'}
+          - {type: 'null'}
+        attachments:
+          items: {$ref: '#/components/schemas/IntakeAttachment'}
+          type: array
+        summary:
+          anyOf:
+          - {$ref: '#/components/schemas/IntakeSummary'}
+          - {type: 'null'}
+      type: object
+      required: [visit_id, version, submitted_at, answers, attachments, summary]
     AudioReceipt:
       properties:
         audio_id: {type: string}

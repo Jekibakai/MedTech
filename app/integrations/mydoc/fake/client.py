@@ -42,6 +42,7 @@ from .clinic_care import ClinicCareMixin
 from .doctor import DoctorCabinet, templates
 from .faults import mis_call
 from .identity import IdentityMixin
+from .intake import IntakeMixin
 from .opinions import OpinionsMixin
 from .patient import DEMO_VISITS
 from .planner import FakePlannerMixin
@@ -60,6 +61,7 @@ class FakeMyDocClient(
     VoiceMixin,
     FakePlannerMixin,
     VisitSupportMixin,
+    IntakeMixin,
     ClinicCareMixin,
     DemoStore,
 ):

@@ -1324,6 +1324,62 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/patient/visits/{visit_id}/intake": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Отправленная анкета пациента
+         * @description Последняя версия, которую пациент отправил врачу (6.4). До первой отправки — `version: 0`,
+         *     `answers`, `summary` и `submitted_at` пустые. Черновик хранится только на телефоне.
+         *     Анкета не сохраняется в MyDoc (Q-13): демо-МИС и память шлюза.
+         */
+        get: operations["patient_intake_api_v1_patient_visits__visit_id__intake_get"];
+        put?: never;
+        /**
+         * Отправить анкету врачу
+         * @description Анкета отправляется целиком и создаёт новую версию. `expected_version` — текущая версия
+         *     из GET (первая отправка — 0), иначе 409. Повтор с тем же `Idempotency-Key` и телом
+         *     возвращает прежний ответ; тот же ключ с другим телом — 422. После 503 повторите POST
+         *     с тем же ключом — шлюз сначала проверит, сохранена ли отправка.
+         *     `attachment_ids` — только `Document.id` загрузок пациента (`POST /patient/uploads`) в клинике
+         *     визита, иначе 422. Сводку строят правила: жалобы, препараты и аллергии — дословно
+         *     и целиком. ИИ может лишь переставить слова в цели и вопросах — только при `ai_consent`
+         *     и включённой на шлюзе внешней обработке; отказ модели не мешает отправке.
+         */
+        post: operations["submit_intake_api_v1_patient_visits__visit_id__intake_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/doctor/visits/{visit_id}/intake": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Анкета и сводка к приёму
+         * @description Врач визита в его филиале с функцией `chart`. Видна только отправленная пациентом версия.
+         *     Файл, к которому у врача нет доступа в этом филиале, приходит с `available: false`,
+         *     без названия и с условным `document_id` вида `hidden-N`; строка сводки — с пустым
+         *     `text`, в `answers.attachment_ids` его нет.
+         */
+        get: operations["doctor_intake_api_v1_doctor_visits__visit_id__intake_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/patient/planner/check": {
         parameters: {
             query?: never;
@@ -2866,6 +2922,89 @@ export interface components {
             action: "wellness";
             wellbeing: number;
             activity: number;
+        };
+        /** @description Ответы анкеты. Пустое поле без отметки «нет» попадает в `IntakeSummary.missing`. */
+        IntakeAnswers: {
+            goal: string;
+            /** @default  */
+            complaints: string;
+            /** @default  */
+            medications: string;
+            /**
+             * @description Пациент указал, что не принимает препаратов; несовместимо с непустым `medications`.
+             * @default false
+             */
+            no_medications: boolean;
+            /** @default  */
+            allergies: string;
+            /**
+             * @description Пациент указал, что аллергий нет; несовместимо с непустым `allergies`.
+             * @default false
+             */
+            no_allergies: boolean;
+            /** @default  */
+            questions: string;
+            attachment_ids?: string[];
+            /**
+             * @description Согласие на пересказ цели, жалоб и вопросов внешним ИИ.
+             * @default false
+             */
+            ai_consent: boolean;
+        };
+        IntakeInput: {
+            goal: string;
+            /** @default  */
+            complaints: string;
+            /** @default  */
+            medications: string;
+            /** @default false */
+            no_medications: boolean;
+            /** @default  */
+            allergies: string;
+            /** @default false */
+            no_allergies: boolean;
+            /** @default  */
+            questions: string;
+            attachment_ids?: string[];
+            /** @default false */
+            ai_consent: boolean;
+            expected_version: number;
+        };
+        IntakeAttachment: {
+            document_id: string;
+            name: string | null;
+            available: boolean;
+        };
+        /** @description Строка сводки. Источник — ответ раздела `section` или файл `document_id`. */
+        SummaryItem: {
+            /** @enum {string} */
+            section: "goal" | "complaints" | "medications" | "allergies" | "questions" | "attachments";
+            text: string;
+            document_id?: string | null;
+            /**
+             * @description Пациент указал «нет» — это ответ, а не пропуск.
+             * @default false
+             */
+            stated_none: boolean;
+            /**
+             * @description Пересказ ИИ (цель или вопрос), проверенный по своей строке ответа. Отметка — на каждой строке; `origin: ai` значит, что пересказана хотя бы одна.
+             * @default false
+             */
+            rephrased: boolean;
+        };
+        IntakeSummary: {
+            /** @enum {string} */
+            origin: "rules" | "ai";
+            items: components["schemas"]["SummaryItem"][];
+            missing: ("goal" | "complaints" | "medications" | "allergies" | "questions" | "attachments")[];
+        };
+        Intake: {
+            visit_id: string;
+            version: number;
+            submitted_at: string | null;
+            answers: components["schemas"]["IntakeAnswers"] | null;
+            attachments: components["schemas"]["IntakeAttachment"][];
+            summary: components["schemas"]["IntakeSummary"] | null;
         };
         AudioReceipt: {
             audio_id: string;
@@ -6337,6 +6476,115 @@ export interface operations {
             403: components["responses"]["Denied"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["CareConflict"];
+            422: components["responses"]["Validation"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    patient_intake_api_v1_patient_visits__visit_id__intake_get: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @example patient */
+                "X-Role": components["parameters"]["Role"];
+                /** @example arai */
+                "X-Clinic-Id": components["parameters"]["ClinicId"];
+                /** @example arai-center */
+                "X-Branch-Id": components["parameters"]["BranchId"];
+            };
+            path: {
+                visit_id: components["parameters"]["CarePathVisitId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Успешный ответ */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Intake"];
+                };
+            };
+            401: components["responses"]["Expired"];
+            403: components["responses"]["Denied"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["Validation"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    submit_intake_api_v1_patient_visits__visit_id__intake_post: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Уникальный ключ одного действия. Сохраните при повторе. При изменении запроса используйте новый ключ (иначе 422). */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @example patient */
+                "X-Role": components["parameters"]["Role"];
+                /** @example arai */
+                "X-Clinic-Id": components["parameters"]["ClinicId"];
+                /** @example arai-center */
+                "X-Branch-Id": components["parameters"]["BranchId"];
+            };
+            path: {
+                visit_id: components["parameters"]["CarePathVisitId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IntakeInput"];
+            };
+        };
+        responses: {
+            /** @description Успешный ответ */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Intake"];
+                };
+            };
+            401: components["responses"]["Expired"];
+            403: components["responses"]["Denied"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["CareConflict"];
+            422: components["responses"]["Validation"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    doctor_intake_api_v1_doctor_visits__visit_id__intake_get: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @example patient */
+                "X-Role": components["parameters"]["Role"];
+                /** @example arai */
+                "X-Clinic-Id": components["parameters"]["ClinicId"];
+                /** @example arai-center */
+                "X-Branch-Id": components["parameters"]["BranchId"];
+            };
+            path: {
+                visit_id: components["parameters"]["CarePathVisitId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Успешный ответ */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Intake"];
+                };
+            };
+            401: components["responses"]["Expired"];
+            403: components["responses"]["Denied"];
+            404: components["responses"]["NotFound"];
             422: components["responses"]["Validation"];
             503: components["responses"]["Unavailable"];
         };

@@ -132,7 +132,10 @@ ALIASES = {
 SUMMARY_FIELDS = frozenset({"complaints", "duration"})
 # Решения врача ИИ не заполняет вовсе: только метка «Заключение: …» или диктовка врача.
 DOCTOR_ONLY = frozenset({"conclusion", "prescriptions", "recommendations", "study"})
-NEGATIONS = frozenset({"не", "нет", "без", "ни", "нельзя", "жоқ", "емес", "отрицает"})
+NEGATIONS = frozenset(
+    {"не", "нет", "нету", "без", "ни", "нельзя", "жоқ", "емес", "отрицает", "отрицаю"}
+    | {"никаких", "ничего", "никогда", "нигде"}
+)
 # Сторона тела: перестановку слов проверкой по словам не поймать — только дословно.
 _SIDE = re.compile(r"\b(?:лев|прав|сол\b|сол[ғд]|оң)", re.IGNORECASE)
 # Служебные слова, которые модель может добавить для связности.
@@ -154,7 +157,7 @@ def _common(a: str, b: str) -> int:
     return n
 
 
-def _summary_safe(text: str, sources: Sequence[str]) -> bool:
+def summary_safe(text: str, sources: Sequence[str]) -> bool:
     """Сводка — перестановка слов своих отрывков без новых слов, чисел, отрицаний и сторон.
 
     Отрицание, сторона тела или цифры меняют смысл при перестановке слов, поэтому такие
@@ -213,7 +216,7 @@ def make_draft(
     """Черновик по полям шаблона. Значение без проверяемого источника не попадает в поле.
 
     Сводка модели принимается только для `SUMMARY_FIELDS` и только если `grounded` и
-    `_summary_safe` проходят по её собственным отрывкам; иначе поле получает дословные
+    `summary_safe` проходят по её собственным отрывкам; иначе поле получает дословные
     отрывки. Поля `DOCTOR_ONLY` модель не заполняет. Метки диктовки важнее модели.
     """
     fields = _blank(template)
@@ -244,7 +247,7 @@ def make_draft(
             p.field_id in SUMMARY_FIELDS
             and summary
             and grounded(summary, texts)
-            and _summary_safe(summary, texts)
+            and summary_safe(summary, texts)
         ):
             f.origin, f.value = "summary", summary
         else:

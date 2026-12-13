@@ -26,6 +26,7 @@ from . import patient
 from .care_store import CareStore
 from .doctor import DOCTOR_FEATURES, DOCTOR_PHONE, demo_doctors
 from .identity import IdentityStore
+from .intake import IntakeStore
 from .patient import PATIENT_FEATURES, PATIENT_PHONE
 from .planner import PlannerStore
 from .sharing import ShareStore
@@ -106,6 +107,7 @@ class DemoStore:
     voice: VoiceStore = field(default_factory=VoiceStore, repr=False)
     identity: IdentityStore = field(default_factory=IdentityStore, repr=False)
     support: SupportStore = field(default_factory=SupportStore, repr=False)
+    intakes: IntakeStore = field(default_factory=IntakeStore, repr=False)
     care: CareStore = field(default_factory=CareStore, repr=False)
     clinics: list[Clinic] = field(default_factory=demo_clinics)
     services: list[Service] = field(default_factory=demo_services)
