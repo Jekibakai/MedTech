@@ -1,7 +1,8 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 
-from app.api.dependencies import CurrentAccess, CurrentContext, MyDoc
+from app.api.dependencies import BearerToken, CurrentAccess, CurrentContext, MyDoc
 from app.integrations.mydoc.models import Access, ContextOverview
+from app.services.notifications import Options, Preference
 
 router = APIRouter(prefix="/context", tags=["Контекст"])
 
@@ -23,3 +24,17 @@ async def available_contexts(access: CurrentAccess) -> Access:
 async def current_context(ctx: CurrentContext, client: MyDoc) -> ContextOverview:
     """Выбор действует только в этом запросе. Повторяйте три заголовка в кабинете."""
     return await client.context_overview(ctx)
+
+
+@router.get("/notifications", operation_id="notificationOptions")
+async def notification_options(
+    request: Request, ctx: CurrentContext, token: BearerToken
+) -> Options:
+    return request.app.state.alerts.options(ctx, token)
+
+
+@router.put("/notifications", operation_id="setNotifications")
+async def set_notifications(
+    request: Request, ctx: CurrentContext, token: BearerToken, client: MyDoc, body: Preference
+) -> Options:
+    return await request.app.state.alerts.subscribe(client, ctx, token, body)

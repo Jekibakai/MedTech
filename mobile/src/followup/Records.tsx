@@ -333,7 +333,7 @@ function DoctorVisit({ visitId }: { visitId: string }) {
       <Button tone="secondary" icon="user" label={t("Карта пациента", "Пациент картасы")}
         onPress={() => go({ name: "chart", patientId: protocol.value!.prefill.patient_id, visitId })} />
     </Card> : protocol.error ? <Card><Label>{t("Протокол ещё не создан.", "Хаттама әлі жасалмаған.")}</Label></Card> : <State />}
-    <Button tone="secondary" icon="clipboard" label={t("Открыть приём", "Қабылдауды ашу")} onPress={() => go({ name: "stage6" })} />
+    <Button tone="secondary" icon="clipboard" label={t("Открыть приём", "Қабылдауды ашу")} onPress={() => go({ name: "stage6", visitId })} />
   </>;
 }
 
@@ -380,7 +380,7 @@ export function PatientChart({ patientId, visitId }: { patientId: string; visitI
     {features.includes("messages") && history.length > 0 && <Button tone="secondary" icon="users"
       label={t("Запросить второе мнение", "Екінші пікір сұрау")}
       onPress={() => go({ name: "consult", patientId, visitId: history[0].visit_id })} />}
-    {visitId && <Button icon="clipboard" label={t("Открыть приём", "Қабылдауды ашу")} onPress={() => go({ name: "stage6" })} />}
+    {visitId && <Button icon="clipboard" label={t("Открыть приём", "Қабылдауды ашу")} onPress={() => go({ name: "stage6", visitId })} />}
     {mine.length > 0 && <Card>
       <Heading style={{ fontSize: 17 }}>{t("На контроле", "Бақылауда")}</Heading>
       {mine.map(task => <ListLink key={task.id} icon="check-square" label={task.prescription} sub={`${t("до", "дейін")} ${date(task.due_date)} · ${taskLabel(task, t)}`}

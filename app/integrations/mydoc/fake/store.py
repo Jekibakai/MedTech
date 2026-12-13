@@ -16,6 +16,7 @@ from app.integrations.mydoc.models import (
     Branch,
     Clinic,
     Doctor,
+    FamilyProfile,
     Role,
     Service,
     SignatureImages,
@@ -130,8 +131,18 @@ class DemoStore:
         },
         repr=False,
     )
+    representatives: dict[tuple[str, str, str], tuple[FamilyProfile, ...]] = field(
+        default_factory=lambda: {
+            ("aliya", "arai", "arai-center"): (
+                FamilyProfile("amina", "Амина", True),
+                FamilyProfile("arman", "Арман", False),
+            )
+        },
+        repr=False,
+    )
     grants: dict[str, dict[Role, dict[str, tuple[str, ...]]]] = field(
         default_factory=lambda: {
+            "amina": {"patient": {"arai-center": ("visits", "booking", "documents")}},
             "aliya": {
                 "patient": {
                     "arai-center": PATIENT_FEATURES,

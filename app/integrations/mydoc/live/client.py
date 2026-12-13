@@ -31,6 +31,7 @@ from app.domain import intake as it
 from app.domain import voice as v
 from app.domain.identity import Profile
 from app.domain.lab_trends import LabValues
+from app.domain.planner import DuplicateCheck, DuplicateResult
 from app.integrations.mydoc.client import (
     AccessDeniedError,
     InvalidCredentialsError,
@@ -65,7 +66,7 @@ log = logging.getLogger(__name__)
 
 CLINIC = "md"
 # "chat" — Angime (7.2): чат только читает расписание; запись создаёт кнопка через "booking".
-PATIENT_FEATURES = ("booking", "visits", "history", "documents", "chat")
+PATIENT_FEATURES = ("booking", "visits", "history", "documents", "chat", "payments")
 DOCTOR_FEATURES = ("schedule", "visit_status", "chart", "protocols")
 # Статусы /journal → статусы визита шлюза.
 STATUSES = {1: "created", 2: "arrived", 3: "no_show", 4: "confirmed", 5: "confirmed"}
@@ -147,6 +148,8 @@ class LiveMyDocClient(FakeMyDocClient):
         client.live_country: int | None = None
         client.live_branches: dict[int, str] = {}
         client.live_ready = False
+        client.green = None
+        client.code_requests = {}
         client.live_lock = asyncio.Lock()
         client.live_doctors: dict[str, Doctor] = {}
         client.live_services: dict[str, Service] = {}
@@ -194,7 +197,15 @@ class LiveMyDocClient(FakeMyDocClient):
         clinic = Clinic(
             CLINIC,
             self.live_clinic_name,
-            tuple(Branch(_branch(i), CLINIC, name, "") for i, name in branches.items()),
+            tuple(
+                Branch(
+                    _branch(i),
+                    CLINIC,
+                    name,
+                    str(next((r.get("address") for r in rows if int(r["id"]) == i), None) or ""),
+                )
+                for i, name in branches.items()
+            ),
             cancel_notice_hours=2,
             reschedule_notice_hours=4,
         )
@@ -219,25 +230,32 @@ class LiveMyDocClient(FakeMyDocClient):
 
     async def _register(self, account: LiveAccount) -> None:
         mydoc_id = account.mydoc_id
+        allowed = [b for b in self.live_branches if not account.branches or b in account.branches]
+        if not allowed:
+            raise NotFoundError
         if account.role == "patient":
             if mydoc_id is None:
                 found = await self.http.get("patients", {"phone": _digits(account.phone)}) or []
-                found = [p for p in found if p.get("online_access") == 1] or found
-                if not found:
+                found = [
+                    p for p in found if _digits(str(p.get("phone") or "")) == _digits(account.phone)
+                ]
+                if len(found) != 1 or found[0].get("online_access") != 1:
                     raise NotFoundError
                 mydoc_id = int(found[0]["id"])
             user_id = f"md-p-{mydoc_id}"
-            grants = dict.fromkeys((_branch(b) for b in self.live_branches), PATIENT_FEATURES)
+            grants = dict.fromkeys((_branch(b) for b in allowed), PATIENT_FEATURES)
         else:
             if mydoc_id is None:
                 users = await self.http.get("users", {"username": _digits(account.phone)}) or []
-                if not users:
+                users = [
+                    u
+                    for u in users
+                    if _digits(str(u.get("username") or "")) == _digits(account.phone)
+                ]
+                if len(users) != 1:
                     raise NotFoundError
                 mydoc_id = int(users[0]["id"])
             user_id = f"md-u-{mydoc_id}"
-            allowed = [b for b in account.branches if b in self.live_branches] or list(
-                self.live_branches
-            )
             grants = dict.fromkeys((_branch(b) for b in allowed), DOCTOR_FEATURES)
             name = await self._user_name(mydoc_id)
             self.live_doctors[user_id] = Doctor(
@@ -271,7 +289,33 @@ class LiveMyDocClient(FakeMyDocClient):
 
     async def request_doctor_code(self, phone: str) -> int:
         await self._ensure()
-        return await super().request_doctor_code(phone)
+        user = self.accounts.get(phone, ("",))[0]
+        if not user.startswith("md-u-"):
+            return await super().request_doctor_code(phone)
+        import secrets
+        from time import monotonic
+
+        from app.integrations.mydoc.fake.client import CODE_TTL
+
+        if not self.green or not self.green.green:
+            return CODE_TTL
+        now = monotonic()
+        if self.code_requests.get(phone, 0) > now:
+            return CODE_TTL
+        self.code_requests[phone] = now + 60
+        staff = await self.http.get("users", {"id": _num(user, "md-u-")}) or []
+        if not any(
+            f"md-u-{r.get('id')}" == user
+            and _digits(str(r.get("username") or "")) == _digits(phone)
+            for r in staff
+        ):
+            return CODE_TTL
+        code = f"{secrets.randbelow(1000000):06d}"
+        await self.green.whatsapp(
+            phone, f"MyDoc · Код: {code}. Никому не сообщайте код. Кодты ешкімге айтпаңыз."
+        )
+        self.codes[phone] = (code, monotonic() + CODE_TTL, 5)
+        return CODE_TTL
 
     async def verify_doctor_code(self, phone: str, code: str) -> str:
         await self._ensure()
@@ -279,7 +323,51 @@ class LiveMyDocClient(FakeMyDocClient):
 
     async def access(self, user_id: str) -> Access:
         await self._ensure()
+        if user_id.startswith("md-p-"):
+            await self._patient_identity(user_id)
+        elif user_id.startswith("md-u-"):
+            uid = _num(user_id, "md-u-")
+            # /users supports branch_id, so a revoked membership takes effect immediately.
+            access = await super().access(user_id)
+            valid = set()
+            for branch in self.grants.get(user_id, {}).get("doctor", {}):
+                users = (
+                    await self.http.get("users", {"id": uid, "branch_id": _branch_id(branch)}) or []
+                )
+                if any(u.get("id") == uid for u in users):
+                    valid.add(branch)
+            if not valid:
+                raise AccessDeniedError
+            return replace(
+                access,
+                roles=tuple(
+                    replace(
+                        r,
+                        clinics=tuple(
+                            replace(c, branches=tuple(b for b in c.branches if b.id in valid))
+                            for c in r.clinics
+                        ),
+                    )
+                    for r in access.roles
+                ),
+            )
         return await super().access(user_id)
+
+    async def _patient_identity(self, user_id: str) -> dict:
+        uid = _num(user_id, "md-p-")
+        rows = await self.http.get("patients", {"id": uid}) or []
+        matches = [p for p in rows if p.get("id") == uid and p.get("online_access") == 1]
+        if len(matches) != 1:
+            raise AccessDeniedError
+        phone = _digits(str(matches[0].get("phone") or ""))
+        if not any(
+            a.role == "patient"
+            and _digits(a.phone) == phone
+            and self.accounts.get(a.phone, (None,))[0] == user_id
+            for a in self.live_accounts
+        ):
+            raise AccessDeniedError
+        return matches[0]
 
     async def patient_clinics(self, patient_id: str) -> list[Clinic]:
         await self._ensure()
@@ -740,6 +828,12 @@ class LiveMyDocClient(FakeMyDocClient):
                            tuple(_branch(b) for b in self.live_branches))
                 )  # fmt: skip
 
+    async def planner_check(self, ctx: RequestContext, query: DuplicateCheck) -> DuplicateResult:
+        if self.is_live(ctx):
+            check_access(self, ctx, "visits")
+            await self._journal_bookings({"patient_id": _num(ctx.user_id, "md-p-")}, fresh=True)
+        return await super().planner_check(ctx, query)
+
     async def _sync_patient(self, ctx: RequestContext) -> None:
         await self._ensure()
         await self._journal_bookings({"patient_id": _num(ctx.user_id, "md-p-")})
@@ -973,14 +1067,61 @@ class LiveMyDocClient(FakeMyDocClient):
                 return self._exam_body(exam)
         raise NotFoundError(document_id)
 
+    async def patient_payments(self, ctx: RequestContext) -> list[dict]:
+        if not self.is_live(ctx):
+            return await super().patient_payments(ctx)
+        check_access(self, ctx, "payments")
+        patient = _num(ctx.user_id, "md-p-")
+        rows = await self.http.get_all(
+            "journalpayments", {"client_id": patient, "status": 1, "is_product": 0}
+        )
+        grants = self.grants[ctx.user_id]["patient"]
+        result = {}
+        for row in rows:
+            branch = _branch(row.get("branch_id"))
+            kind = row.get("operation_type")
+            if (
+                row.get("client_id") != patient
+                or row.get("status") != 1
+                or row.get("is_product", 0)
+                or "payments" not in grants.get(branch, ())
+                or kind not in ("income", "refund")
+                or not row.get("record_id")
+                or not row.get("id")
+                or row.get("money") is None
+            ):
+                continue
+            result[row["id"]] = dict(
+                id=f"md-payment-{row['id']}",
+                visit_id=f"md-v-{row['record_id']}",
+                clinic_id=CLINIC,
+                branch_id=branch,
+                date=_day_start(row["date"]).date(),
+                amount=str(row["money"]),
+                prepaid="0",
+                status="paid" if kind == "income" else "refunded",
+                checkout_url=None,
+                document_ids=[],
+            )
+        return sorted(result.values(), key=lambda r: r["date"], reverse=True)
+
+    async def create_payment(
+        self, ctx: RequestContext, visit_id: str, idempotency_key: str
+    ) -> dict:
+        if self.is_live(ctx):
+            raise AccessDeniedError
+        return await super().create_payment(ctx, visit_id, idempotency_key)
+
+    async def payment_status(self, ctx: RequestContext, idempotency_key: str) -> dict:
+        if self.is_live(ctx):
+            raise AccessDeniedError
+        return await super().payment_status(ctx, idempotency_key)
+
     async def patient_profile(self, ctx: RequestContext) -> Profile:
         if not self.is_live(ctx):
             return await super().patient_profile(ctx)
         await self._ensure()
-        rows = await self.http.get("patients", {"id": _num(ctx.user_id, "md-p-")}) or []
-        if not rows:
-            raise NotFoundError
-        row = rows[0]
+        row = await self._patient_identity(ctx.user_id)
         born = None
         if dob := str(row.get("dob") or ""):
             try:

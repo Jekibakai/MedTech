@@ -1,14 +1,14 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { api, unwrap } from '@/api/client';
 import { ApiError } from '@/api/errors';
-import { formatDateTime, formatMoney, isoDate } from '@/domain/format';
+import { formatDateTime, formatMoney } from '@/domain/format';
 import { fetchVisit, isUpcoming, scopeOf, usePatient, useVisit, type Visit } from '@/patient/data';
 import { earlier, sameTerms } from '@/patient/extra/guards';
-import { dates, preview, times, type Preview } from '@/patient/extra/schedule';
+import { preview, type Preview } from '@/patient/extra/schedule';
 import { alternativesOf, useSafeSubmit } from '@/patient/safeSubmit';
 import { QueryState } from '@/patient/ui';
 import type { ContextOption } from '@/session/store';
@@ -16,15 +16,9 @@ import { AppText, Button, Card, Notice, Screen } from '@/ui/components';
 import { errorText } from '@/ui/errorText';
 import { colors } from '@/ui/theme';
 
-async function findEarlier(visit: Visit, option: ContextOption) {
-  const { doctor_id, service_id, start } = visit.slot;
-  const available = await dates(option, service_id, doctor_id, isoDate(new Date()), start.slice(0, 10));
-  for (const date of [...available].sort()) {
-    const slots = await times(option, service_id, doctor_id, date);
-    const first = slots.filter(s => earlier(visit, s, Date.now())).sort((a, b) => a.start.localeCompare(b.start))[0];
-    if (first) return preview(option, first.id);
-  }
-  return null;
+const waitPath = '/api/v1/patient/visits/{visit_id}/waitlist';
+function waitParams(option: ContextOption, visit: Visit) {
+  return { header: scopeOf(option).headers, path: { visit_id: visit.id } };
 }
 
 export default function Earlier() {
@@ -69,39 +63,58 @@ type Props = { visit: Visit; option: ContextOption; onMoved: (v: Visit) => void 
 function Search(props: Props) {
   const { t } = useTranslation();
   const { visit, option } = props;
-  const [looking, setLooking] = useState(false);
+  const params = waitParams(option, visit);
   const query = useQuery({
     queryKey: ['patient', scopeOf(option).scope, 'earlier', visit.id, visit.slot.id],
-    queryFn: () => findEarlier(visit, option),
-    enabled: looking,
-    refetchInterval: q => q.state.data === null ? 60000 : false,
-    refetchOnReconnect: false,
+    queryFn: async () => {
+      const status = await unwrap(api.GET(waitPath, { params }));
+      const offer = status.slot_id ? await preview(option, status.slot_id) : null;
+      return { ...status, offer };
+    },
+    refetchInterval: q => q.state.data?.joined && !q.state.data.offer ? 30000 : false,
     refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
     gcTime: 0,
+  });
+  const choice = useMutation({
+    mutationFn: (join: boolean) => unwrap(api.PUT(waitPath, {
+      params, body: { join, original_slot_id: visit.slot.id },
+    })),
+    onSuccess: async status => {
+      if (status.joined) await query.refetch();
+      else router.back();
+    },
   });
   return (
     <>
       <AppText variant="subtitle">{t('extra.present')}</AppText>
       <Details data={visit} />
       <Notice text={t('extra.preserve')} />
-      {!looking ? <Button title={t('extra.join')} onPress={() => setLooking(true)} /> : (
-        <QueryState query={query}>
-          {offer => offer ? (
-            <Transfer {...props} key={offer.slot.id} offer={offer} refresh={() => query.refetch()} />
+      {choice.error && <Notice tone="error" text={errorText(choice.error, t)} />}
+      <QueryState query={query}>
+        {status => !status.joined ?
+          <Button title={t('extra.join')} loading={choice.isPending} onPress={() => choice.mutate(true)} /> :
+          status.offer ? (
+            <>
+              <Notice text={t('extra.offerTime', { minutes: Math.ceil(status.seconds_left / 60) })} />
+              <Transfer {...props} key={status.offer.slot.id} offer={status.offer}
+                refresh={() => query.refetch()} leave={() => choice.mutate(false)} leaving={choice.isPending} />
+            </>
           ) : (
             <>
               <AppText muted>{t('extra.waiting')}</AppText>
               <Button title={t('extra.refresh')} loading={query.isFetching} onPress={() => query.refetch()} />
-              <Button variant="secondary" title={t('extra.keep')} onPress={() => router.back()} />
+              <Button variant="secondary" title={t('extra.leave')} loading={choice.isPending} onPress={() => choice.mutate(false)} />
             </>
           )}
-        </QueryState>
-      )}
+      </QueryState>
     </>
   );
 }
 
-function Transfer({ visit, option, offer, onMoved, refresh }: Props & { offer: Preview; refresh: () => void }) {
+function Transfer({ visit, option, offer, onMoved, refresh, leave, leaving }: Props & {
+  offer: Preview; refresh: () => void; leave: () => void; leaving: boolean;
+}) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const scope = scopeOf(option);
@@ -116,6 +129,8 @@ function Transfer({ visit, option, offer, onMoved, refresh }: Props & { offer: P
     create: async key => {
       const current = await read();
       if (current.slot.id !== visit.slot.id || !earlier(current, offer.slot, Date.now())) throw new Error('changed');
+      const proposal = await unwrap(api.GET(waitPath, { params: waitParams(option, visit) }));
+      if (proposal.slot_id !== offer.slot.id) throw new Error('changed');
       const fresh = await preview(option, offer.slot.id);
       if (!sameTerms(fresh, offer)) throw new Error('changed');
       return unwrap(api.POST('/api/v1/patient/visits/{visit_id}/reschedule', {
@@ -143,12 +158,12 @@ function Transfer({ visit, option, offer, onMoved, refresh }: Props & { offer: P
       )}
       {transfer.error != null && <Notice tone="error" text={taken ? t('booking.slotTaken') : changed ? t('extra.expired') :
         transfer.uncertain ? t('safe.uncertain') : errorText(transfer.error, t)} />}
-      {taken ? (
+      {taken || changed ? (
         <Button title={t('extra.refresh')} onPress={refresh} />
-      ) : !changed && (
-        <Button title={transfer.uncertain ? t('safe.checkAndRetry') : t('extra.move')} loading={transfer.pending} onPress={move} />
+      ) : (
+        <Button title={transfer.uncertain ? t('safe.checkAndRetry') : t('extra.move')} loading={transfer.pending} disabled={leaving} onPress={move} />
       )}
-      <Button variant="secondary" title={t('extra.keep')} disabled={transfer.pending || transfer.uncertain} onPress={() => router.back()} />
+      <Button variant="secondary" title={t('extra.leave')} loading={leaving} disabled={transfer.pending || transfer.uncertain} onPress={leave} />
     </>
   );
 }

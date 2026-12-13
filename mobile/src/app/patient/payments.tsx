@@ -31,7 +31,7 @@ export default function PaymentsScreen() {
               <AppText variant="subtitle">{formatMoney(payment.amount)}</AppText>
               <Badge text={t(`payments.status.${payment.status}`)} tone={STATUS_TONE[payment.status]} />
               <PlaceLine place={patient.place(payment.clinic_id, payment.branch_id)} date={payment.date} />
-              <InfoRow label={t('payments.prepaid')} value={formatMoney(payment.prepaid)} />
+              {payment.clinic_id !== 'md' && <InfoRow label={t('payments.prepaid')} value={formatMoney(payment.prepaid)} />}
               <FileLinks ids={payment.document_ids} documents={documents.data} />
               {payment.status === 'pending' && payment.checkout_url && (
                 <Button

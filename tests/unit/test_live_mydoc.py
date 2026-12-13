@@ -447,3 +447,77 @@ async def test_md_has_no_lab_values_until_mydoc_gives_them(api, mis):
     # Q-25: API MyDoc отдаёт осмотр текстом — показатели не разбираем и не выдумываем.
     ctx = RequestContext("md-1", "patient", "md", "md-2", ("analyses",))
     assert await mis.patient_lab_values(ctx) == LabValues(available=False)
+
+
+@pytest.mark.parametrize("online", [[1, 1], [0]])
+def test_ambiguous_or_closed_card_rejected(server, mis, online, monkeypatch):
+    original = server.route
+
+    def route(method, path, q, body):
+        if path == "patients":
+            return ok(
+                [
+                    dict(id=777 + i, phone="77000000099", online_access=v)
+                    for i, v in enumerate(online)
+                ]
+            )
+        return original(method, path, q, body)
+
+    monkeypatch.setattr(server, "route", route)
+    with TestClient(app, base_url="http://testserver/api/v1/") as client:
+        assert client.post("auth/patient/login", json=PATIENT).status_code == 401
+
+
+def test_live_rights_revoked_between_requests(api, server, monkeypatch):
+    original = server.route
+
+    def route(method, path, q, body):
+        if path == "patients":
+            return ok([dict(id=777, online_access=0)])
+        return original(method, path, q, body)
+
+    monkeypatch.setattr(server, "route", route)
+    assert api.get("patient/visits").status_code == 403
+
+
+def test_read_only_finance(api, server, monkeypatch):
+    original = server.route
+
+    def route(method, path, q, body):
+        if path == "journalpayments":
+            assert method == "GET" and q["client_id"] == "777"
+            row = dict(
+                id=9,
+                record_id=55,
+                client_id=777,
+                branch_id=2,
+                date=DAY_TS,
+                operation_type="income",
+                status=1,
+                money="123.45",
+            )
+            return ok(
+                [
+                    row,
+                    dict(row, id=10, client_id=1),
+                    dict(row, id=11, branch_id=3),
+                    dict(row, id=12, status=0),
+                    dict(row, id=13, operation_type="refund"),
+                ]
+            )
+        return original(method, path, q, body)
+
+    monkeypatch.setattr(server, "route", route)
+    result = api.get("patient/payments")
+    assert result.status_code == 200
+    assert sorted((r["amount"], r["status"]) for r in result.json()) == [
+        ("123.45", "paid"),
+        ("123.45", "refunded"),
+    ]
+    assert (
+        api.post(
+            "patient/payments", json={"visit_id": "md-v-55"}, headers={"Idempotency-Key": "pay"}
+        ).status_code
+        == 403
+    )
+    assert all(method == "GET" for method, _, _ in server.requests)

@@ -9,7 +9,7 @@ from secrets import token_bytes
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
-from app.domain.sharing import CreateShare, DocumentShare, IssuedShare, ShareRecipient
+from app.domain.sharing import CreateShare, DocumentShare, IssuedShare, SharedFile, ShareRecipient
 from app.integrations.mydoc.client import (
     AccessDeniedError,
     MyDocValidationError,
@@ -29,12 +29,18 @@ def now() -> datetime:
 
 
 @dataclass
+class Source:
+    document_id: str
+    branch: str
+    content_hash: bytes
+
+
+@dataclass
 class Grant:
     owner: str
     clinic_id: str
-    source_branch: str
+    sources: tuple[Source, ...]
     command: CreateShare
-    content_hash: bytes
     share: DocumentShare
 
     def view(self) -> DocumentShare:
@@ -92,18 +98,22 @@ class SharingMixin:
         patient.check_access(self, ctx, "documents")
         return list(self._recipients())
 
-    def _shared_source(self, grant: Grant) -> bytes:
-        # Действующие права владельца в филиале документа. Новая редакция под старым
-        # идентификатором не наследует ранее выданное согласие.
-        features = self.grants.get(grant.owner, {}).get("patient", {}).get(grant.source_branch, ())
-        owner = RequestContext(
-            grant.owner, "patient", grant.clinic_id, grant.source_branch, features
-        )
-        patient.check_access(self, owner, "documents")
-        body = patient.download(self, owner, grant.command.document_id)
-        if sha256(body).digest() != grant.content_hash:
+    def _shared_source(self, grant: Grant, index: int = 0) -> bytes:
+        # Согласие относится к выбранным версиям. Отзыв прав на любой источник
+        # закрывает приглашение целиком, в том числе его метаданные.
+        if not 0 <= index < len(grant.sources):
             raise AccessDeniedError
-        return body
+        selected = b""
+        for i, source in enumerate(grant.sources):
+            features = self.grants.get(grant.owner, {}).get("patient", {}).get(source.branch, ())
+            owner = RequestContext(grant.owner, "patient", grant.clinic_id, source.branch, features)
+            patient.check_access(self, owner, "documents")
+            body = patient.download(self, owner, source.document_id)
+            if sha256(body).digest() != source.content_hash:
+                raise AccessDeniedError
+            if i == index:
+                selected = body
+        return selected
 
     @mis_call
     async def create_share(self, ctx: RequestContext, cmd: CreateShare, key: str) -> IssuedShare:
@@ -128,18 +138,32 @@ class SharingMixin:
             self._shared_source(grant)
             return IssuedShare(share=grant.share, token=self.sharing.token(previous))
 
-        doc = next((d for d, _ in patient.documents(self, ctx) if d["id"] == cmd.document_id), None)
-        if not doc:
-            raise AccessDeniedError
-        if doc["media_type"] not in {
-            "text/plain",
-            "image/jpeg",
-            "image/png",
-            "image/heic",
-            "application/pdf",
-        }:
+        if cmd.second_document_id == cmd.document_id:
             raise MyDocValidationError
-        body = patient.download(self, ctx, cmd.document_id)
+        available = {d["id"]: d for d, _ in patient.documents(self, ctx)}
+        files = []
+        sources = []
+        for uid in (cmd.document_id, cmd.second_document_id):
+            if uid is None:
+                continue
+            doc = available.get(uid)
+            if not doc:
+                raise AccessDeniedError
+            if doc["media_type"] not in {
+                "text/plain",
+                "image/jpeg",
+                "image/png",
+                "image/heic",
+                "application/pdf",
+            }:
+                raise MyDocValidationError
+            body = patient.download(self, ctx, uid)
+            sources.append(Source(uid, doc["branch_id"], sha256(body).digest()))
+            files.append(
+                SharedFile(
+                    name=doc["name"], date=doc["date"], media_type=doc["media_type"], opened_at=None
+                )
+            )
         clinic = next(c for c in self.clinics if c.id == ctx.clinic_id)
         name = next(
             (c.full_name for c in self.identity.cards.values() if c.user_id == ctx.user_id),
@@ -150,18 +174,14 @@ class SharingMixin:
             recipient=recipient,
             patient_name=name,
             clinic=clinic.name,
-            name=doc["name"],
-            date=doc["date"],
-            media_type=doc["media_type"],
+            **files[0].model_dump(),
+            second=files[1] if len(files) > 1 else None,
             status="pending",
             expires_at=now() + timedelta(minutes=cmd.minutes),
             claimed_at=None,
-            opened_at=None,
             revoked_at=None,
         )
-        grant = Grant(
-            ctx.user_id, ctx.clinic_id, doc["branch_id"], cmd, sha256(body).digest(), share
-        )
+        grant = Grant(ctx.user_id, ctx.clinic_id, tuple(sources), cmd, share)
         self._shared_source(grant)
         self.sharing.grants[share.id] = grant
         self.sharing.operations[op] = share.id
@@ -213,13 +233,20 @@ class SharingMixin:
 
     @mis_call
     async def shared_document(
-        self, ctx: RequestContext, share_id: str, *, record_open: bool
+        self, ctx: RequestContext, share_id: str, *, record_open: bool, index: int = 0
     ) -> tuple[str, bytes]:
         DoctorCabinet(self, ctx, "shared_documents")
         grant = self.sharing.grants.get(share_id)
         if not grant or not grant.addressed_to(ctx) or grant.view().status != "active":
             raise AccessDeniedError
-        content = self._shared_source(grant)
-        if record_open and not grant.share.opened_at:
-            grant.share = grant.share.model_copy(update={"opened_at": now()})
-        return grant.share.media_type, content
+        content = self._shared_source(grant, index)
+        item = grant.share.second if index else grant.share
+        if not item:
+            raise AccessDeniedError
+        if record_open and not item.opened_at:
+            opened = item.model_copy(update={"opened_at": now()})
+            if index:
+                grant.share = grant.share.model_copy(update={"second": opened})
+            else:
+                grant.share = opened
+        return item.media_type, content

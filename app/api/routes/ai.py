@@ -5,7 +5,7 @@ from decimal import Decimal
 from functools import lru_cache
 from typing import Annotated, Literal, Self
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.ai.agent import AgentLimits, BookingAgent
@@ -18,11 +18,13 @@ from app.ai.prompts import HANDOFF_REPLY
 from app.ai.providers.base import LLMProvider
 from app.api.dependencies import MyDoc, require_role
 from app.core.config import DEFAULT_AI_PRICING, get_settings
+from app.domain.angime_inbox import InboxMessage
 from app.domain.handoff import forced_handoff
 from app.domain.planner import PlanSearch
 from app.integrations.mydoc.client import MyDocError
 from app.integrations.mydoc.fake import FakeMyDocClient
 from app.integrations.mydoc.models import RequestContext
+from app.services import angime
 
 router = APIRouter(tags=["Чат"])
 ChatContext = Annotated[RequestContext, Depends(require_role("patient", "chat"))]
@@ -110,12 +112,20 @@ def chat_provider() -> LLMProvider | None:
 @router.post("/chat", operation_id="chat", summary="Ответ Angime и варианты записи")
 async def chat(
     body: ChatRequest,
+    request: Request,
     ctx: ChatContext,
     client: MyDoc,
     provider: Annotated[LLMProvider | None, Depends(chat_provider)],
 ) -> ChatReply:
+    inbox = angime.inbox_of(request.app.state)
+    dialog = await angime.incoming(inbox, client, ctx, body.language, body.messages[-1].text)
+    if dialog.mode == "manual":
+        # Диалог ведёт сотрудник: автоответы приостановлены (стр. 15, «Ручной»).
+        reason = dialog.handoff_reason or "manual"
+        return ChatReply(reply=angime.STAFF_REPLY[body.language], offers=[], handoff_reason=reason)
     handoff = forced_handoff(body.messages[-1].text)
     if handoff:
+        inbox.hand_off(dialog, handoff.reason)
         return ChatReply(
             reply=HANDOFF_REPLY[body.language], offers=[], handoff_reason=handoff.reason
         )
@@ -126,6 +136,7 @@ async def chat(
         client, ctx, body.messages[-1].text, body.language, previous=previous
     )
     if suggestion:
+        inbox.ai_reply(dialog, suggestion.reply, angime.now(), [])
         return ChatReply(
             reply=suggestion.reply, offers=[], handoff_reason=None, planner=suggestion.planner
         )
@@ -149,13 +160,33 @@ async def chat(
     except GenerationError:
         raise AIUnavailable from None
     if result.handoff_reason:
+        inbox.hand_off(dialog, result.handoff_reason)
         return ChatReply(
             reply=HANDOFF_REPLY[body.language], offers=[], handoff_reason=result.handoff_reason
         )
     offers = [Offer(**o) for o in result.offers]
     unpriced = [Offer(**o) for o in result.unpriced]
-    return ChatReply(
-        reply=offer_summary(offers, unpriced, body.language) if offers or unpriced else result.text,
-        offers=offers,
-        handoff_reason=None,
-    )
+    text = offer_summary(offers, unpriced, body.language) if offers or unpriced else result.text
+    slots = [o.slot_id for o in [*offers, *unpriced]]
+    if dialog.mode == "review":
+        # «С проверкой»: черновик и сверенные с API сведения уходят администратору.
+        facts = angime.offer_facts([*result.offers, *result.unpriced], body.language)
+        inbox.review(dialog, text, facts, slots)
+        return ChatReply(reply=angime.REVIEW_REPLY[body.language], offers=[], handoff_reason=None)
+    inbox.ai_reply(dialog, text, angime.now(), slots)
+    return ChatReply(reply=text, offers=offers, handoff_reason=None)
+
+
+class StaffMessages(BaseModel):
+    mode: Literal["auto", "review", "manual"] | None
+    messages: list[InboxMessage]
+
+
+@router.get("/chat/inbox", operation_id="chatInbox", summary="Ответы администратора в чате Angime")
+async def chat_inbox(request: Request, ctx: ChatContext) -> StaffMessages:
+    inbox = angime.inbox_of(request.app.state)
+    dialog = inbox.current(ctx.clinic_id, ctx.branch_id, ctx.user_id)
+    if dialog is None:
+        return StaffMessages(mode=None, messages=[])
+    staff = [m for m in dialog.messages if m.sender_type == "admin"]
+    return StaffMessages(mode=dialog.mode, messages=staff)

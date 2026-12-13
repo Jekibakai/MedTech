@@ -1775,6 +1775,28 @@ paths:
         доступными клиниками. Перед подтверждением выберите клинику и филиал варианта и вызовите POST /api/v1/patient/bookings/confirm
         с slot_id. Отправляйте только переписку с Angime. handoff_reason сигнализирует, что пациенту нужна регистратура.
         При отсутствии ключа или ошибке провайдера возвращается 503 ai_unavailable.
+  /api/v1/chat/inbox:
+    get:
+      tags: [Чат]
+      summary: Ответы администратора в чате Angime
+      operationId: chatInbox
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StaffMessages'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+      description: Роль patient. Опрашивайте, пока mode равен manual или review. Возвращает только сообщения администратора
+        из текущего диалога пациента в выбранных клинике и филиале. manual — автоответы приостановлены, диалог ведёт
+        сотрудник; review — ответ ИИ сначала проверяет администратор.
   /api/v1/doctor/tasks/{task_id}/revisions/preview:
     post:
       tags: [Клиника и календарь]
@@ -2142,9 +2164,11 @@ paths:
               - {$ref: '#/components/schemas/Answer'}
               - {$ref: '#/components/schemas/TeachBack'}
               - {$ref: '#/components/schemas/Clarify'}
+              - {$ref: '#/components/schemas/Estimate'}
+              - {$ref: '#/components/schemas/Organize'}
               discriminator:
                 propertyName: action
-                mapping: {preparation: '#/components/schemas/Preparation', wellness: '#/components/schemas/Wellness', ask: '#/components/schemas/Ask', answer: '#/components/schemas/Answer', explain: '#/components/schemas/TeachBack', clarify: '#/components/schemas/Clarify'}
+                mapping: {preparation: '#/components/schemas/Preparation', wellness: '#/components/schemas/Wellness', ask: '#/components/schemas/Ask', answer: '#/components/schemas/Answer', explain: '#/components/schemas/TeachBack', clarify: '#/components/schemas/Clarify', estimate: '#/components/schemas/Estimate', organize: '#/components/schemas/Organize'}
               title: Body
       responses:
         '200':
@@ -2205,9 +2229,11 @@ paths:
               - {$ref: '#/components/schemas/Answer'}
               - {$ref: '#/components/schemas/TeachBack'}
               - {$ref: '#/components/schemas/Clarify'}
+              - {$ref: '#/components/schemas/Estimate'}
+              - {$ref: '#/components/schemas/Organize'}
               discriminator:
                 propertyName: action
-                mapping: {preparation: '#/components/schemas/Preparation', wellness: '#/components/schemas/Wellness', ask: '#/components/schemas/Ask', answer: '#/components/schemas/Answer', explain: '#/components/schemas/TeachBack', clarify: '#/components/schemas/Clarify'}
+                mapping: {preparation: '#/components/schemas/Preparation', wellness: '#/components/schemas/Wellness', ask: '#/components/schemas/Ask', answer: '#/components/schemas/Answer', explain: '#/components/schemas/TeachBack', clarify: '#/components/schemas/Clarify', estimate: '#/components/schemas/Estimate', organize: '#/components/schemas/Organize'}
               title: Body
       responses:
         '200':
@@ -3604,6 +3630,7 @@ paths:
       parameters:
       - $ref: '#/components/parameters/PathShareId'
       - $ref: '#/components/parameters/QueryPage'
+      - $ref: '#/components/parameters/QuerySharedIndex'
       - $ref: '#/components/parameters/Role'
       - $ref: '#/components/parameters/ClinicId'
       - $ref: '#/components/parameters/BranchId'
@@ -3717,8 +3744,358 @@ paths:
           $ref: '#/components/responses/CareConflict'
         '503':
           $ref: '#/components/responses/Unavailable'
+  /api/v1/context/notifications:
+    get:
+      tags: [Контекст]
+      summary: Notification Options
+      operationId: notificationOptions
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Options'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    put:
+      tags: [Контекст]
+      summary: Set Notifications
+      operationId: setNotifications
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Preference'}
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Options'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/patient/visits/{visit_id}/waitlist:
+    get:
+      tags: [Пациент]
+      summary: Wait Status
+      operationId: waitStatus
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/PatientVisitId'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WaitStatus'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    put:
+      tags: [Пациент]
+      summary: Wait Choice
+      operationId: waitChoice
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/PatientVisitId'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/WaitChoice'}
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WaitStatus'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/patient/family:
+    get:
+      tags: [Пациент]
+      summary: Family Profiles
+      operationId: familyProfiles
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/FamilyProfile'}
+                title: Response Familyprofiles
+        '422': {$ref: '#/components/responses/Validation'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/patient/family/{child_id}:
+    get:
+      tags: [Пациент]
+      summary: Family Summary
+      operationId: childSummary
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/PathChild'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ChildSummary'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/patient/family/{child_id}/documents/{document_id}:
+    get:
+      tags: [Пациент]
+      summary: Child Document
+      operationId: childDocument
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/PathChild'}
+      - {$ref: '#/components/parameters/PatientDocumentId'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {type: string, title: Response Childdocument}
+        '422': {$ref: '#/components/responses/Validation'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/patient/family/{child_id}/booking:
+    post:
+      tags: [Пациент]
+      summary: Child Booking
+      operationId: childBooking
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/PathChild'}
+      - {$ref: '#/components/parameters/IdempotencyKey'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SlotChoice'}
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Visit'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    get:
+      tags: [Пациент]
+      summary: Child Booking Status
+      operationId: childBookingStatus
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/PathChild'}
+      - {$ref: '#/components/parameters/IdempotencyKey'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Visit'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/patient/visits/{visit_id}/support/transcription:
+    post:
+      tags: [Голос]
+      summary: Расшифровать ответ пациента для проверки без отправки врачу
+      operationId: transcribeExplanation
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/PatientVisitId'}
+      - {$ref: '#/components/parameters/SpeechConsent'}
+      - {$ref: '#/components/parameters/SpeechLanguage'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {type: string, title: Response Transcribeexplanation}
+        '422': {$ref: '#/components/responses/Validation'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: {type: string, format: binary}
 components:
   schemas:
+    ChildSummary:
+      properties:
+        appointments:
+          items: {$ref: '#/components/schemas/Visit'}
+          type: array
+          title: Appointments
+        documents:
+          items: {$ref: '#/components/schemas/Document'}
+          type: array
+          title: Documents
+        slots:
+          items: {$ref: '#/components/schemas/BookingPreview'}
+          type: array
+          title: Slots
+      type: object
+      required: [appointments, documents, slots]
+      title: ChildSummary
+    FamilyProfile:
+      properties:
+        id: {type: string, title: Id}
+        name: {type: string, title: Name}
+        verified: {type: boolean, title: Verified}
+      type: object
+      required: [id, name, verified]
+      title: FamilyProfile
+    WaitStatus:
+      properties:
+        joined: {type: boolean, title: Joined}
+        slot_id:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+          title: Slot Id
+        seconds_left: {type: integer, title: Seconds Left, default: 0}
+      type: object
+      required: [joined]
+      title: WaitStatus
+    WaitChoice:
+      properties:
+        join: {type: boolean, title: Join}
+        original_slot_id: {type: string, title: Original Slot Id}
+      type: object
+      required: [join, original_slot_id]
+      title: WaitChoice
+    SharedFile:
+      properties:
+        name: {type: string, title: Name}
+        date: {type: string, format: date, title: Date}
+        media_type: {type: string, title: Media Type}
+        opened_at:
+          anyOf:
+          - {type: string, format: date-time}
+          - {type: 'null'}
+          title: Opened At
+      type: object
+      required: [name, date, media_type, opened_at]
+      title: SharedFile
+    Options:
+      properties:
+        channel:
+          type: string
+          enum: ['off', whatsapp, push]
+          title: Channel
+        whatsapp: {type: boolean, title: Whatsapp}
+        push: {type: boolean, title: Push}
+      type: object
+      required: [channel, whatsapp, push]
+      title: Options
+    Preference:
+      properties:
+        channel:
+          type: string
+          enum: ['off', whatsapp, push]
+          title: Channel
+        push_token:
+          anyOf:
+          - {type: string, format: password, writeOnly: true}
+          - {type: 'null'}
+          title: Push Token
+        language:
+          type: string
+          enum: [ru, kk]
+          title: Language
+          default: ru
+      type: object
+      required: [channel]
+      title: Preference
+    Organize:
+      properties:
+        action: {type: string, const: organize, title: Action}
+        question_id: {type: string, maxLength: 160, minLength: 1, pattern: ^\S+$, title: Question Id}
+        operation:
+          type: string
+          enum: [primary, up, down, delete]
+          title: Operation
+        expected_version: {type: integer, minimum: 0.0, title: Expected Version}
+      additionalProperties: false
+      type: object
+      required: [action, question_id, operation, expected_version]
+      title: Organize
+    Estimate:
+      properties:
+        action: {type: string, const: estimate, title: Action}
+        minutes_until_free: {type: integer, maximum: 180.0, minimum: 1.0, title: Minutes Until Free}
+      additionalProperties: false
+      type: object
+      required: [action, minutes_until_free]
+      title: Estimate
     Access:
       properties:
         user_id: {type: string}
@@ -4390,6 +4767,27 @@ components:
       additionalProperties: false
       type: object
       required: [sender_type, text]
+    StaffMessages:
+      properties:
+        mode:
+          anyOf:
+          - type: string
+            enum: [auto, review, manual]
+          - type: 'null'
+        messages:
+          items: {$ref: '#/components/schemas/InboxMessage'}
+          type: array
+      type: object
+      required: [mode, messages]
+    InboxMessage:
+      properties:
+        sender_type:
+          type: string
+          enum: [patient, ai, admin]
+        text: {type: string}
+        at: {type: string, format: date-time}
+      type: object
+      required: [sender_type, text, at]
     ChatReply:
       properties:
         reply: {type: string}
@@ -4923,19 +5321,32 @@ components:
       description: Врач явно указывает назначение из публикации, срок и условия контроля.
     Answer:
       properties:
-        action: {type: string, const: answer}
-        question_id: {type: string, maxLength: 160, minLength: 1, pattern: ^\S+$}
-        text: {type: string, maxLength: 4000, minLength: 1}
+        outcome:
+          type: string
+          enum: [discussed, later, clarify]
+          title: Outcome
+          default: discussed
+        hours: {type: integer, maximum: 168.0, minimum: 1.0, title: Hours, default: 24}
+        expected_version:
+          anyOf:
+          - {type: integer}
+          - {type: 'null'}
+          title: Expected Version
+        action: {type: string, const: answer, title: Action}
+        question_id: {type: string, maxLength: 160, minLength: 1, pattern: ^\S+$, title: Question Id}
+        text: {type: string, maxLength: 4000, minLength: 1, title: Text}
       additionalProperties: false
       type: object
       required: [action, question_id, text]
+      title: Answer
     Ask:
       properties:
-        action: {type: string, const: ask}
-        text: {type: string, maxLength: 4000, minLength: 1}
+        action: {type: string, const: ask, title: Action}
+        text: {type: string, maxLength: 4000, minLength: 1, title: Text}
       additionalProperties: false
       type: object
       required: [action, text]
+      title: Ask
     CareReport:
       properties:
         start: {type: string, format: date}
@@ -5036,25 +5447,42 @@ components:
       required: [scope, warnings]
     Explanation:
       properties:
-        id: {type: string}
-        task_id: {type: string}
-        prescription: {type: string}
-        due_date: {type: string}
-        text: {type: string}
-        needs_review: {type: boolean}
+        case_id:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+          title: Case Id
+        deadline_check:
+          type: string
+          enum: [matches, different, unclear]
+          title: Deadline Check
+          default: unclear
+        version: {type: integer, title: Version, default: 1}
+        id: {type: string, title: Id}
+        task_id: {type: string, title: Task Id}
+        prescription: {type: string, title: Prescription}
+        due_date: {type: string, title: Due Date}
+        text: {type: string, title: Text}
+        needs_review: {type: boolean, title: Needs Review}
         reply:
           anyOf:
           - {type: string}
           - {type: 'null'}
+          title: Reply
       type: object
       required: [id, task_id, prescription, due_date, text, needs_review]
+      title: Explanation
     Instruction:
       properties:
-        id: {type: string}
-        ru: {type: string}
-        kk: {type: string}
+        version: {type: integer, title: Version, default: 1}
+        author: {type: string, title: Author, default: Арай}
+        updated_at: {type: string, format: date-time, title: Updated At, default: '2026-12-01T10:00:00+05:00'}
+        id: {type: string, title: Id}
+        ru: {type: string, title: Ru}
+        kk: {type: string, title: Kk}
       type: object
       required: [id, ru, kk]
+      title: Instruction
     LinkVisit:
       properties:
         sequence: {type: integer, minimum: 1.0}
@@ -5109,28 +5537,44 @@ components:
           type: array
           maxItems: 5
           minItems: 2
-        date_from: {type: string, format: date}
-        date_to: {type: string, format: date}
-        morning_only: {type: boolean, default: false}
+          title: Service Ids
+        date_from: {type: string, format: date, title: Date From}
+        date_to: {type: string, format: date, title: Date To}
+        morning_only: {type: boolean, title: Morning Only, default: false}
+        max_total:
+          anyOf:
+          - {type: integer, maximum: 100000000.0, minimum: 0.0}
+          - {type: 'null'}
+          title: Max Total
+        max_break:
+          anyOf:
+          - {type: integer, maximum: 1440.0, minimum: 0.0}
+          - {type: 'null'}
+          title: Max Break
         earliest_start:
           anyOf:
           - {type: string, format: time}
           - {type: 'null'}
+          title: Earliest Start
         latest_end:
           anyOf:
           - {type: string, format: time}
           - {type: 'null'}
+          title: Latest End
         preferred_end:
           anyOf:
           - {type: string, format: time}
           - {type: 'null'}
+          title: Preferred End
         priority:
           type: string
           enum: [duration, price]
+          title: Priority
           default: duration
       additionalProperties: false
       type: object
       required: [service_ids, date_from, date_to]
+      title: PlanQuery
     PlanSearch:
       properties:
         plans:
@@ -5175,14 +5619,27 @@ components:
       required: [version, policy]
     Preparation:
       properties:
-        action: {type: string, const: preparation}
+        response:
+          anyOf:
+          - type: string
+            enum: [ready, failed, help]
+          - {type: 'null'}
+          title: Response
+        revision:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+          title: Revision
+        action: {type: string, const: preparation, title: Action}
         checked:
           items: {type: string, maxLength: 160, minLength: 1, pattern: ^\S+$}
           type: array
           maxItems: 20
+          title: Checked
       additionalProperties: false
       type: object
       required: [action, checked]
+      title: Preparation
     PublishPrescription:
       properties:
         prescription: {type: string, maxLength: 4000, minLength: 1}
@@ -5202,15 +5659,38 @@ components:
       required: [prescription, due_date, requires_result, expected_version, confirmed, preview_id]
     Question:
       properties:
-        id: {type: string}
-        text: {type: string}
-        answered: {type: boolean, default: false}
+        primary: {type: boolean, title: Primary, default: false}
+        outcome:
+          type: string
+          enum: [open, discussed, later, clarify]
+          title: Outcome
+          default: open
+        due_at:
+          anyOf:
+          - {type: string, format: date-time}
+          - {type: 'null'}
+          title: Due At
+        responsible:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+          title: Responsible
+        case_id:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+          title: Case Id
+        id: {type: string, title: Id}
+        text: {type: string, title: Text}
+        answered: {type: boolean, title: Answered, default: false}
         answer:
           anyOf:
           - {type: string}
           - {type: 'null'}
+          title: Answer
       type: object
       required: [id, text]
+      title: Question
     Reminder:
       properties:
         event_id: {type: string}
@@ -5247,19 +5727,29 @@ components:
       required: [preview_id, series_id, expected_version, current_prescription, proposed_prescription, scheduled_dates, replaced_task_ids, completed_count, pending_reviews]
     Survey:
       properties:
-        submitted_at: {type: string, format: date-time}
-        wellbeing: {type: integer}
-        activity: {type: integer}
+        form_version: {type: integer, title: Form Version, default: 1}
+        maximum: {type: integer, title: Maximum, default: 10}
+        unit: {type: string, title: Unit, default: points}
+        submitted_at: {type: string, format: date-time, title: Submitted At}
+        wellbeing: {type: integer, title: Wellbeing}
+        activity: {type: integer, title: Activity}
       type: object
       required: [submitted_at, wellbeing, activity]
+      title: Survey
     TeachBack:
       properties:
-        action: {type: string, const: explain}
-        task_id: {type: string, maxLength: 160, minLength: 1, pattern: ^\S+$}
-        text: {type: string, maxLength: 4000, minLength: 1}
+        expected_version:
+          anyOf:
+          - {type: integer}
+          - {type: 'null'}
+          title: Expected Version
+        action: {type: string, const: explain, title: Action}
+        task_id: {type: string, maxLength: 160, minLength: 1, pattern: ^\S+$, title: Task Id}
+        text: {type: string, maxLength: 4000, minLength: 1, title: Text}
       additionalProperties: false
       type: object
       required: [action, task_id, text]
+      title: TeachBack
     UpdateContactPolicy:
       properties:
         expected_version: {type: integer, minimum: 1.0}
@@ -5290,30 +5780,50 @@ components:
       required: [plan_id, clinic_id, branch_id, steps, duration_minutes, total_price, new_price, meets_preference, partial_possible]
     VisitSupport:
       properties:
-        visit_id: {type: string}
-        status: {type: string}
-        scheduled_at: {type: string, format: date-time}
+        questions_version: {type: integer, title: Questions Version}
+        preparation_revision: {type: string, title: Preparation Revision}
+        preparation_response:
+          anyOf:
+          - type: string
+            enum: [ready, failed, help]
+          - {type: 'null'}
+          title: Preparation Response
+        preparation_reminder:
+          anyOf:
+          - {type: string, format: date-time}
+          - {type: 'null'}
+          title: Preparation Reminder
+        delay_alert: {type: boolean, title: Delay Alert}
+        visit_id: {type: string, title: Visit Id}
+        status: {type: string, title: Status}
+        scheduled_at: {type: string, format: date-time, title: Scheduled At}
         delay_minutes:
           anyOf:
           - {type: integer}
           - {type: 'null'}
+          title: Delay Minutes
         delay_updated_at:
           anyOf:
           - {type: string, format: date-time}
           - {type: 'null'}
+          title: Delay Updated At
         instructions:
           items: {$ref: '#/components/schemas/Instruction'}
           type: array
+          title: Instructions
         checked:
           items: {type: string}
           type: array
+          title: Checked
         ready:
           anyOf:
           - {type: boolean}
           - {type: 'null'}
+          title: Ready
         questions:
           items: {$ref: '#/components/schemas/Question'}
           type: array
+          title: Questions
         survey:
           anyOf:
           - {$ref: '#/components/schemas/Survey'}
@@ -5326,41 +5836,61 @@ components:
           anyOf:
           - {type: string}
           - {type: 'null'}
+          title: Previous Visit Id
         change:
           anyOf:
           - additionalProperties: {type: integer}
             type: object
           - {type: 'null'}
+          title: Change
         explanations:
           items: {$ref: '#/components/schemas/Explanation'}
           type: array
+          title: Explanations
       type: object
-      required: [visit_id, status, scheduled_at, delay_minutes, delay_updated_at, instructions, checked, ready, questions, survey, previous_survey, previous_visit_id, change, explanations]
+      required: [questions_version, preparation_revision, preparation_response, preparation_reminder, delay_alert, visit_id, status, scheduled_at,
+        delay_minutes, delay_updated_at, instructions, checked, ready, questions, survey, previous_survey, previous_visit_id, change, explanations]
+      title: VisitSupport
     VisitWarning:
       properties:
-        visit_id: {type: string}
-        clinic_id: {type: string}
-        branch_id: {type: string}
-        clinic: {type: string}
-        branch: {type: string}
-        start: {type: string, format: date-time}
-        service: {type: string}
+        visit_id: {type: string, title: Visit Id}
+        clinic_id: {type: string, title: Clinic Id}
+        branch_id: {type: string, title: Branch Id}
+        clinic: {type: string, title: Clinic}
+        branch: {type: string, title: Branch}
+        start: {type: string, format: date-time, title: Start}
+        service: {type: string, title: Service}
+        doctor: {type: string, title: Doctor}
+        price:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+          title: Price
+        can_reschedule: {type: boolean, title: Can Reschedule}
         match:
           anyOf:
           - type: string
             enum: [order, code, name]
           - {type: 'null'}
-        overlap: {type: boolean}
+          title: Match
+        overlap: {type: boolean, title: Overlap}
       type: object
-      required: [visit_id, clinic_id, branch_id, clinic, branch, start, service, match, overlap]
+      required: [visit_id, clinic_id, branch_id, clinic, branch, start, service, doctor, price, can_reschedule, match, overlap]
+      title: VisitWarning
     Wellness:
       properties:
-        action: {type: string, const: wellness}
-        wellbeing: {type: integer, maximum: 10.0, minimum: 0.0}
-        activity: {type: integer, maximum: 10.0, minimum: 0.0}
+        form_version:
+          type: integer
+          enum: [1, 2]
+          title: Form Version
+          default: 1
+        action: {type: string, const: wellness, title: Action}
+        wellbeing: {type: integer, maximum: 10.0, minimum: 0.0, title: Wellbeing}
+        activity: {type: integer, maximum: 10.0, minimum: 0.0, title: Activity}
       additionalProperties: false
       type: object
       required: [action, wellbeing, activity]
+      title: Wellness
     IntakeAnswers:
       description: Ответы анкеты. Пустое поле без отметки «нет» попадает в `IntakeSummary.missing`.
       properties:
@@ -5790,34 +6320,23 @@ components:
       - token
     CreateShare:
       properties:
-        document_id:
-          type: string
-          maxLength: 160
-          minLength: 1
-          pattern: ^\S+$
-        doctor_id:
-          type: string
-          maxLength: 160
-          minLength: 1
-          pattern: ^\S+$
-        branch_id:
-          type: string
-          maxLength: 160
-          minLength: 1
-          pattern: ^\S+$
+        document_id: {type: string, maxLength: 160, minLength: 1, pattern: ^\S+$, title: Document Id}
+        second_document_id:
+          anyOf:
+          - {type: string, maxLength: 160, minLength: 1, pattern: ^\S+$}
+          - {type: 'null'}
+          title: Second Document Id
+        doctor_id: {type: string, maxLength: 160, minLength: 1, pattern: ^\S+$, title: Doctor Id}
+        branch_id: {type: string, maxLength: 160, minLength: 1, pattern: ^\S+$, title: Branch Id}
         minutes:
           type: integer
-          enum:
-          - 15
-          - 30
-          - 60
+          enum: [15, 30, 60]
+          title: Minutes
           default: 30
       additionalProperties: false
       type: object
-      required:
-      - document_id
-      - doctor_id
-      - branch_id
+      required: [document_id, doctor_id, branch_id]
+      title: CreateShare
     Digitization:
       properties:
         document_id:
@@ -5871,60 +6390,40 @@ components:
       - duplicate_of
     DocumentShare:
       properties:
-        id:
-          type: string
-        recipient:
-          $ref: '#/components/schemas/ShareRecipient'
-        patient_name:
-          type: string
-        clinic:
-          type: string
-        name:
-          type: string
-        date:
-          type: string
-          format: date
-        media_type:
-          type: string
-        status:
-          type: string
-          enum:
-          - pending
-          - active
-          - expired
-          - revoked
-        expires_at:
-          type: string
-          format: date-time
-        claimed_at:
-          anyOf:
-          - type: string
-            format: date-time
-          - type: 'null'
+        name: {type: string, title: Name}
+        date: {type: string, format: date, title: Date}
+        media_type: {type: string, title: Media Type}
         opened_at:
           anyOf:
-          - type: string
-            format: date-time
-          - type: 'null'
+          - {type: string, format: date-time}
+          - {type: 'null'}
+          title: Opened At
+        second:
+          anyOf:
+          - {$ref: '#/components/schemas/SharedFile'}
+          - {type: 'null'}
+        id: {type: string, title: Id}
+        recipient: {$ref: '#/components/schemas/ShareRecipient'}
+        patient_name: {type: string, title: Patient Name}
+        clinic: {type: string, title: Clinic}
+        status:
+          type: string
+          enum: [pending, active, expired, revoked]
+          title: Status
+        expires_at: {type: string, format: date-time, title: Expires At}
+        claimed_at:
+          anyOf:
+          - {type: string, format: date-time}
+          - {type: 'null'}
+          title: Claimed At
         revoked_at:
           anyOf:
-          - type: string
-            format: date-time
-          - type: 'null'
+          - {type: string, format: date-time}
+          - {type: 'null'}
+          title: Revoked At
       type: object
-      required:
-      - id
-      - recipient
-      - patient_name
-      - clinic
-      - name
-      - date
-      - media_type
-      - status
-      - expires_at
-      - claimed_at
-      - opened_at
-      - revoked_at
+      required: [name, date, media_type, opened_at, id, recipient, patient_name, clinic, status, expires_at, claimed_at, revoked_at]
+      title: DocumentShare
     IssuedShare:
       properties:
         share:
@@ -6324,6 +6823,21 @@ components:
       in: query
       required: false
       schema: {anyOf: [{type: string}, {type: 'null'}]}
+    SpeechConsent:
+      name: consent
+      in: query
+      required: true
+      schema: {type: boolean}
+    SpeechLanguage:
+      name: language
+      in: query
+      required: true
+      schema: {type: string, enum: [ru, kk]}
+    PathChild:
+      name: child_id
+      in: path
+      required: true
+      schema: {type: string}
     PatientVisitId:
       name: visit_id
       in: path
@@ -6494,6 +7008,11 @@ components:
         minLength: 1
         maxLength: 160
         pattern: ^\S+$
+    QuerySharedIndex:
+      name: index
+      in: query
+      required: false
+      schema: {type: integer, minimum: 0, maximum: 1, default: 0}
     QueryPage:
       name: page
       in: query

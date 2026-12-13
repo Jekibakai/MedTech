@@ -256,6 +256,7 @@ function BarrierPanel({ task, onResult }: { task: Task; onResult: () => void }) 
 
 function NextStep({ task, receipt, onResult }: { task: Task; receipt: Receipt; onResult: () => void }) {
   const { t, openIn, go } = useApp();
+  const [district,setDistrict]=useState("");
   const options: Option[] = receipt.options ?? [];
   const step = receipt.next_step;
   const source = { visitId: task.visit_id, taskId: task.id };
@@ -275,13 +276,17 @@ function NextStep({ task, receipt, onResult }: { task: Task; receipt: Receipt; o
     <Label>{t("Нет подтверждённых данных для подбора. Уточните у администратора клиники.", "Таңдау үшін расталған деректер жоқ. Емхана әкімшісінен нақтылаңыз.")}</Label>
     {(step === "compare_prices" || step === "contact_clinic") && <Small>{money(null, t)}</Small>}
   </>;
+  const filtered=step==="branches" ? options.filter(o=>(o.branch+" "+o.address).toLocaleLowerCase().includes(district.trim().toLocaleLowerCase())) : options;
   const sorted = step === "compare_prices"
     ? [...options].sort((a, b) => (a.price == null ? Infinity : Number(a.price)) - (b.price == null ? Infinity : Number(b.price)))
-    : options;
+    : filtered;
   const title = { compare_prices: t("Цены в доступных филиалах", "Қолжетімді филиалдардағы бағалар"),
     find_slots: t("Ближайшее свободное время", "Ең жақын бос уақыт"), branches: t("Филиалы с этой услугой", "Осы қызметі бар филиалдар") }[step as "compare_prices" | "find_slots" | "branches"];
   return <>
     <Label style={{ fontWeight: "700" }}>{title}</Label>
+    {step==="branches" && <Field placeholder={t("Район, улица или филиал","Аудан, көше немесе филиал")} value={district} onChangeText={setDistrict} />}
+    {step==="branches" && !sorted.length && <Small>{t("По этому адресу филиалов не найдено.", "Осы мекенжайда филиал табылмады.")}</Small>}
+    {step==="find_slots" && <Button tone="secondary" label={t("Объединить услуги за один приезд", "Бір сапарға бірнеше қызметті біріктіру")} onPress={()=>go({name:"stage4"})} />}
     {sorted.map((o, i) => <Card key={o.branch_id + i} style={{ backgroundColor: colors.bg, gap: 8 }}>
       <Label style={{ fontWeight: "600" }}>{o.branch}</Label>
       <Small>{o.address}</Small>

@@ -1,4 +1,7 @@
-import { router } from 'expo-router';
+import { useQuery } from '@tanstack/react-query';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback } from 'react';
+import { pageHref, useLanguage } from '@/followup/Provider';
 import { useTranslation } from 'react-i18next';
 import { StyleSheet, View } from 'react-native';
 
@@ -15,6 +18,17 @@ export default function VisitScreen() {
   const { schedule, visit, date } = useVisit(d);
   const action = useDoctorAction();
   const statusLabel = useStatus();
+  const { t: tr } = useLanguage();
+  const enabled = !!visit && d.can('chart') && d.can('schedule');
+  const { data, refetch } = useQuery({
+    queryKey: ['doctor', d.scope, 'support', visit?.visit_id],
+    enabled,
+    queryFn: () => unwrap(api.GET('/api/v1/doctor/visits/{visit_id}/support', {
+      params: { header: d.header, path: { visit_id: visit!.visit_id } },
+    })),
+  });
+  useFocusEffect(useCallback(() => { if (enabled) void refetch(); }, [enabled, refetch]));
+  const pending = data?.questions.filter(q => q.outcome === 'open').length ?? 0;
   if (!d.can('schedule')) return <Page><Notice text={t('common.accessDenied')} /></Page>;
   if (!schedule.isSuccess) return <Page><Loading query={schedule} /></Page>;
   if (!visit) return <Page><Notice text={t('doctor.changed')} /></Page>;
@@ -33,6 +47,7 @@ export default function VisitScreen() {
       }));
     } finally {
       await schedule.refetch();
+      if (enabled) await refetch();
     }
   });
   return (
@@ -41,13 +56,19 @@ export default function VisitScreen() {
         <AppText muted>{[d.place.clinicName, d.place.branch.name].join(' · ')}</AppText>
         <AppointmentInfo item={visit} details />
       </Card>
+      {enabled && <>
+        {!!pending && <Notice text={tr(`До завершения приёма разберите вопросы пациента (${pending}).`,
+          `Қабылдауды аяқтағанға дейін пациенттің сұрақтарын қараңыз (${pending}).`)} />}
+        <Button variant="secondary" title={tr('Вопросы, самочувствие и задержка', 'Сұрақтар, көңіл-күй және кешігу')}
+          onPress={() => router.push(pageHref('doctor', { name: 'stage6', visitId }))} />
+      </>}
       {d.can('visit_status') && visit.allowed_statuses.length > 0 && (
         <View style={styles.actions}>
           <AppText variant="subtitle">{t('doctor.change')}</AppText>
           <View style={styles.options}>
             {visit.allowed_statuses.map(s => (
               <View key={s} style={styles.option}>
-                <Button title={statusLabel(s)} variant="secondary" disabled={action.locked} onPress={() => change(s)} />
+                <Button title={statusLabel(s)} variant="secondary" disabled={action.locked || (s === "completed" && pending > 0)} onPress={() => change(s)} />
               </View>
             ))}
           </View>

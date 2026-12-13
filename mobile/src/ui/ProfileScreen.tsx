@@ -11,6 +11,7 @@ import { signOut } from '@/session/actions';
 import { type SelectedContext, listContexts, setContext, useSession } from '@/session/store';
 
 import { AppText, Button, Card, Eyebrow, Field, InfoRow, LanguageSwitch, Notice, Screen } from './components';
+import { NotificationSettings } from './NotificationSettings';
 import { errorText } from './errorText';
 import { FeatureList } from './FeatureList';
 import { colors, spacing } from './theme';
@@ -106,6 +107,7 @@ export function ProfileScreen() {
             <LanguageSwitch />
           </Card>
 
+          <NotificationSettings key={JSON.stringify(context)} context={context} />
           <Button variant="secondary" icon="log-out-outline" title={t('common.signOut')} onPress={signOut} />
         </View>
       </View>

@@ -68,9 +68,13 @@ async def active_shares(ctx: Doctor, client: MyDoc) -> list[DocumentShare]:
     },
 )
 async def shared_page(
-    share_id: Identifier, ctx: Doctor, client: MyDoc, page: Annotated[int, Query(ge=1)] = 1
+    share_id: Identifier,
+    ctx: Doctor,
+    client: MyDoc,
+    page: Annotated[int, Query(ge=1)] = 1,
+    index: Annotated[int, Query(ge=0, le=1)] = 0,
 ) -> Response:
-    media, source = await client.shared_document(ctx, share_id, record_open=False)
+    media, source = await client.shared_document(ctx, share_id, index=index, record_open=False)
     count = await page_count(source, media)
     if page > count:
         raise NotFoundError
@@ -79,7 +83,7 @@ async def shared_page(
     else:
         content, media = await render_page(source, media, page)
     # Отзыв или истечение срока во время обработки PDF также запрещает выдачу.
-    await client.shared_document(ctx, share_id, record_open=True)
+    await client.shared_document(ctx, share_id, index=index, record_open=True)
     return Response(
         content,
         media_type=media,

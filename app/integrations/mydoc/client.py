@@ -37,6 +37,7 @@ from app.integrations.mydoc.models import (
     Clinic,
     ContextOverview,
     Doctor,
+    FamilyProfile,
     RequestContext,
     Role,
     Service,
@@ -104,6 +105,10 @@ class UploadResult:
 class MyDocClient(
     SharingClient, VoiceClient, IntakeClient, PlannerClient, ClinicCareClient, Protocol
 ):
+    async def family_profiles(self, ctx: RequestContext) -> list[FamilyProfile]: ...
+
+    async def family_context(self, ctx: RequestContext, child_id: str) -> RequestContext: ...
+
     async def opinion_specialists(self, ctx: RequestContext) -> list[Specialist]: ...
 
     async def opinions(self, ctx: RequestContext) -> list[Opinion]: ...

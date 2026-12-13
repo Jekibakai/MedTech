@@ -117,6 +117,7 @@ export function ProtocolEditor({ visit, templates, initial }: Props) {
 
   return (
     <Page>
+      {d.place.clinicId === 'md' && <Notice text={t('doctor.localProtocol')} />}
       <Card glow>
         <AppText variant="title">{prefill.patient_name}</AppText>
         <AppText style={styles.service}>{[visit.service, formatDateTime(visit.slot.start)].join(' · ')}</AppText>

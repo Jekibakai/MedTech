@@ -1152,6 +1152,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/chat/inbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Ответы администратора в чате Angime
+         * @description Роль patient. Опрашивайте, пока mode равен manual или review. Возвращает только сообщения администратора из текущего диалога пациента в выбранных клинике и филиале. manual — автоответы приостановлены, диалог ведёт сотрудник; review — ответ ИИ сначала проверяет администратор.
+         */
+        get: operations["chatInbox"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/doctor/tasks/{task_id}/revisions/preview": {
         parameters: {
             query?: never;
@@ -2096,10 +2116,238 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/context/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Notification Options */
+        get: operations["notificationOptions"];
+        /** Set Notifications */
+        put: operations["setNotifications"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/patient/visits/{visit_id}/waitlist": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Wait Status */
+        get: operations["waitStatus"];
+        /** Wait Choice */
+        put: operations["waitChoice"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/patient/family": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Family Profiles */
+        get: operations["familyProfiles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/patient/family/{child_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Family Summary */
+        get: operations["childSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/patient/family/{child_id}/documents/{document_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Child Document */
+        get: operations["childDocument"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/patient/family/{child_id}/booking": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Child Booking Status */
+        get: operations["childBookingStatus"];
+        put?: never;
+        /** Child Booking */
+        post: operations["childBooking"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/patient/visits/{visit_id}/support/transcription": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Расшифровать ответ пациента для проверки без отправки врачу */
+        post: operations["transcribeExplanation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** ChildSummary */
+        ChildSummary: {
+            /** Appointments */
+            appointments: components["schemas"]["Visit"][];
+            /** Documents */
+            documents: components["schemas"]["Document"][];
+            /** Slots */
+            slots: components["schemas"]["BookingPreview"][];
+        };
+        /** FamilyProfile */
+        FamilyProfile: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Verified */
+            verified: boolean;
+        };
+        /** WaitStatus */
+        WaitStatus: {
+            /** Joined */
+            joined: boolean;
+            /** Slot Id */
+            slot_id?: string | null;
+            /**
+             * Seconds Left
+             * @default 0
+             */
+            seconds_left: number;
+        };
+        /** WaitChoice */
+        WaitChoice: {
+            /** Join */
+            join: boolean;
+            /** Original Slot Id */
+            original_slot_id: string;
+        };
+        /** SharedFile */
+        SharedFile: {
+            /** Name */
+            name: string;
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Media Type */
+            media_type: string;
+            /** Opened At */
+            opened_at: string | null;
+        };
+        /** Options */
+        Options: {
+            /**
+             * Channel
+             * @enum {string}
+             */
+            channel: "off" | "whatsapp" | "push";
+            /** Whatsapp */
+            whatsapp: boolean;
+            /** Push */
+            push: boolean;
+        };
+        /** Preference */
+        Preference: {
+            /**
+             * Channel
+             * @enum {string}
+             */
+            channel: "off" | "whatsapp" | "push";
+            /** Push Token */
+            push_token?: string | null;
+            /**
+             * Language
+             * @default ru
+             * @enum {string}
+             */
+            language: "ru" | "kk";
+        };
+        /** Organize */
+        Organize: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            action: "organize";
+            /** Question Id */
+            question_id: string;
+            /**
+             * Operation
+             * @enum {string}
+             */
+            operation: "primary" | "up" | "down" | "delete";
+            /** Expected Version */
+            expected_version: number;
+        };
+        /** Estimate */
+        Estimate: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            action: "estimate";
+            /** Minutes Until Free */
+            minutes_until_free: number;
+        };
         Access: {
             user_id: string;
             roles: components["schemas"]["RoleAccess"][];
@@ -2518,6 +2766,17 @@ export interface components {
             sender_type: "patient" | "ai" | "admin";
             text: string;
         };
+        StaffMessages: {
+            mode: ("auto" | "review" | "manual") | null;
+            messages: components["schemas"]["InboxMessage"][];
+        };
+        InboxMessage: {
+            /** @enum {string} */
+            sender_type: "patient" | "ai" | "admin";
+            text: string;
+            /** Format: date-time */
+            at: string;
+        };
         ChatReply: {
             reply: string;
             offers: components["schemas"]["Offer"][];
@@ -2755,21 +3014,39 @@ export interface components {
             /** @default 1 */
             interval_days: number;
         };
+        /** Answer */
         Answer: {
+            /**
+             * Outcome
+             * @default discussed
+             * @enum {string}
+             */
+            outcome: "discussed" | "later" | "clarify";
+            /**
+             * Hours
+             * @default 24
+             */
+            hours: number;
+            /** Expected Version */
+            expected_version?: number | null;
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
              */
             action: "answer";
+            /** Question Id */
             question_id: string;
+            /** Text */
             text: string;
         };
+        /** Ask */
         Ask: {
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
              */
             action: "ask";
+            /** Text */
             text: string;
         };
         /** @description None — недостаточная выборка или нет знаменателя. Доли от 0 до 1. */
@@ -2831,18 +3108,59 @@ export interface components {
             scope: "clinic" | "authorized";
             warnings: components["schemas"]["VisitWarning"][];
         };
+        /** Explanation */
         Explanation: {
+            /** Case Id */
+            case_id?: string | null;
+            /**
+             * Deadline Check
+             * @default unclear
+             * @enum {string}
+             */
+            deadline_check: "matches" | "different" | "unclear";
+            /**
+             * Version
+             * @default 1
+             */
+            version: number;
+            /** Id */
             id: string;
+            /** Task Id */
             task_id: string;
+            /** Prescription */
             prescription: string;
+            /** Due Date */
             due_date: string;
+            /** Text */
             text: string;
+            /** Needs Review */
             needs_review: boolean;
+            /** Reply */
             reply?: string | null;
         };
+        /** Instruction */
         Instruction: {
+            /**
+             * Version
+             * @default 1
+             */
+            version: number;
+            /**
+             * Author
+             * @default Арай
+             */
+            author: string;
+            /**
+             * Updated At
+             * Format: date-time
+             * @default 2026-12-01T10:00:00+05:00
+             */
+            updated_at: string;
+            /** Id */
             id: string;
+            /** Ru */
             ru: string;
+            /** Kk */
             kk: string;
         };
         LinkVisit: {
@@ -2870,18 +3188,37 @@ export interface components {
             remaining_slot_ids: string[];
             alternatives?: components["schemas"]["VisitPlan"][];
         };
+        /** PlanQuery */
         PlanQuery: {
+            /** Service Ids */
             service_ids: string[];
-            /** Format: date */
+            /**
+             * Date From
+             * Format: date
+             */
             date_from: string;
-            /** Format: date */
+            /**
+             * Date To
+             * Format: date
+             */
             date_to: string;
-            /** @default false */
+            /**
+             * Morning Only
+             * @default false
+             */
             morning_only: boolean;
+            /** Max Total */
+            max_total?: number | null;
+            /** Max Break */
+            max_break?: number | null;
+            /** Earliest Start */
             earliest_start?: string | null;
+            /** Latest End */
             latest_end?: string | null;
+            /** Preferred End */
             preferred_end?: string | null;
             /**
+             * Priority
              * @default duration
              * @enum {string}
              */
@@ -2916,12 +3253,18 @@ export interface components {
             version: number;
             policy: components["schemas"]["ContactPolicy"];
         };
+        /** Preparation */
         Preparation: {
+            /** Response */
+            response?: ("ready" | "failed" | "help") | null;
+            /** Revision */
+            revision?: string | null;
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
              */
             action: "preparation";
+            /** Checked */
             checked: string[];
         };
         PublishPrescription: {
@@ -2938,11 +3281,35 @@ export interface components {
             confirmed: boolean;
             preview_id: string;
         };
+        /** Question */
         Question: {
+            /**
+             * Primary
+             * @default false
+             */
+            primary: boolean;
+            /**
+             * Outcome
+             * @default open
+             * @enum {string}
+             */
+            outcome: "open" | "discussed" | "later" | "clarify";
+            /** Due At */
+            due_at?: string | null;
+            /** Responsible */
+            responsible?: string | null;
+            /** Case Id */
+            case_id?: string | null;
+            /** Id */
             id: string;
+            /** Text */
             text: string;
-            /** @default false */
+            /**
+             * Answered
+             * @default false
+             */
             answered: boolean;
+            /** Answer */
             answer?: string | null;
         };
         Reminder: {
@@ -2972,19 +3339,45 @@ export interface components {
             completed_count: number;
             pending_reviews: number;
         };
+        /** Survey */
         Survey: {
-            /** Format: date-time */
+            /**
+             * Form Version
+             * @default 1
+             */
+            form_version: number;
+            /**
+             * Maximum
+             * @default 10
+             */
+            maximum: number;
+            /**
+             * Unit
+             * @default points
+             */
+            unit: string;
+            /**
+             * Submitted At
+             * Format: date-time
+             */
             submitted_at: string;
+            /** Wellbeing */
             wellbeing: number;
+            /** Activity */
             activity: number;
         };
+        /** TeachBack */
         TeachBack: {
+            /** Expected Version */
+            expected_version?: number | null;
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
              */
             action: "explain";
+            /** Task Id */
             task_id: string;
+            /** Text */
             text: string;
         };
         UpdateContactPolicy: {
@@ -3002,44 +3395,96 @@ export interface components {
             meets_preference: boolean;
             partial_possible: boolean;
         };
+        /** VisitSupport */
         VisitSupport: {
+            /** Questions Version */
+            questions_version: number;
+            /** Preparation Revision */
+            preparation_revision: string;
+            /** Preparation Response */
+            preparation_response: ("ready" | "failed" | "help") | null;
+            /** Preparation Reminder */
+            preparation_reminder: string | null;
+            /** Delay Alert */
+            delay_alert: boolean;
+            /** Visit Id */
             visit_id: string;
+            /** Status */
             status: string;
-            /** Format: date-time */
+            /**
+             * Scheduled At
+             * Format: date-time
+             */
             scheduled_at: string;
+            /** Delay Minutes */
             delay_minutes: number | null;
+            /** Delay Updated At */
             delay_updated_at: string | null;
+            /** Instructions */
             instructions: components["schemas"]["Instruction"][];
+            /** Checked */
             checked: string[];
+            /** Ready */
             ready: boolean | null;
+            /** Questions */
             questions: components["schemas"]["Question"][];
             survey: components["schemas"]["Survey"] | null;
             previous_survey: components["schemas"]["Survey"] | null;
+            /** Previous Visit Id */
             previous_visit_id: string | null;
+            /** Change */
             change: {
                 [key: string]: number;
             } | null;
+            /** Explanations */
             explanations: components["schemas"]["Explanation"][];
         };
+        /** VisitWarning */
         VisitWarning: {
+            /** Visit Id */
             visit_id: string;
+            /** Clinic Id */
             clinic_id: string;
+            /** Branch Id */
             branch_id: string;
+            /** Clinic */
             clinic: string;
+            /** Branch */
             branch: string;
-            /** Format: date-time */
+            /**
+             * Start
+             * Format: date-time
+             */
             start: string;
+            /** Service */
             service: string;
+            /** Doctor */
+            doctor: string;
+            /** Price */
+            price: string | null;
+            /** Can Reschedule */
+            can_reschedule: boolean;
+            /** Match */
             match: ("order" | "code" | "name") | null;
+            /** Overlap */
             overlap: boolean;
         };
+        /** Wellness */
         Wellness: {
+            /**
+             * Form Version
+             * @default 1
+             * @enum {integer}
+             */
+            form_version: 1 | 2;
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
              */
             action: "wellness";
+            /** Wellbeing */
             wellbeing: number;
+            /** Activity */
             activity: number;
         };
         /** @description Ответы анкеты. Пустое поле без отметки «нет» попадает в `IntakeSummary.missing`. */
@@ -3292,11 +3737,18 @@ export interface components {
         ClaimShare: {
             token: string;
         };
+        /** CreateShare */
         CreateShare: {
+            /** Document Id */
             document_id: string;
+            /** Second Document Id */
+            second_document_id?: string | null;
+            /** Doctor Id */
             doctor_id: string;
+            /** Branch Id */
             branch_id: string;
             /**
+             * Minutes
              * @default 30
              * @enum {integer}
              */
@@ -3313,21 +3765,40 @@ export interface components {
             reviewed: boolean;
             duplicate_of: string | null;
         };
+        /** DocumentShare */
         DocumentShare: {
+            /** Name */
+            name: string;
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Media Type */
+            media_type: string;
+            /** Opened At */
+            opened_at: string | null;
+            second?: components["schemas"]["SharedFile"] | null;
+            /** Id */
             id: string;
             recipient: components["schemas"]["ShareRecipient"];
+            /** Patient Name */
             patient_name: string;
+            /** Clinic */
             clinic: string;
-            name: string;
-            /** Format: date */
-            date: string;
-            media_type: string;
-            /** @enum {string} */
+            /**
+             * Status
+             * @enum {string}
+             */
             status: "pending" | "active" | "expired" | "revoked";
-            /** Format: date-time */
+            /**
+             * Expires At
+             * Format: date-time
+             */
             expires_at: string;
+            /** Claimed At */
             claimed_at: string | null;
-            opened_at: string | null;
+            /** Revoked At */
             revoked_at: string | null;
         };
         IssuedShare: {
@@ -3659,6 +4130,9 @@ export interface components {
         PatientSlotId: string;
         /** @description upcoming и past — предстоящие и прошедшие визиты по времени МИС. Также доступен точный статус, например cancelled. */
         PatientVisitStatus: string | null;
+        SpeechConsent: boolean;
+        SpeechLanguage: "ru" | "kk";
+        PathChild: string;
         PatientVisitId: string;
         PatientVisitIdFilter: string | null;
         PatientDocumentId: string;
@@ -3691,6 +4165,7 @@ export interface components {
         PathOpinionId: string;
         PathPage: number;
         PathShareId: string;
+        QuerySharedIndex: number;
         QueryPage: number;
     };
     requestBodies: never;
@@ -6089,6 +6564,35 @@ export interface operations {
             };
         };
     };
+    chatInbox: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @example patient */
+                "X-Role": components["parameters"]["Role"];
+                /** @example arai */
+                "X-Clinic-Id": components["parameters"]["ClinicId"];
+                /** @example arai-center */
+                "X-Branch-Id": components["parameters"]["BranchId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Успешный ответ */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffMessages"];
+                };
+            };
+            401: components["responses"]["Expired"];
+            403: components["responses"]["Denied"];
+        };
+    };
     preview_revision_api_v1_doctor_tasks__task_id__revisions_preview_post: {
         parameters: {
             query?: never;
@@ -6579,7 +7083,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["Preparation"] | components["schemas"]["Wellness"] | components["schemas"]["Ask"] | components["schemas"]["Answer"] | components["schemas"]["TeachBack"] | components["schemas"]["Clarify"];
+                "application/json": components["schemas"]["Preparation"] | components["schemas"]["Wellness"] | components["schemas"]["Ask"] | components["schemas"]["Answer"] | components["schemas"]["TeachBack"] | components["schemas"]["Clarify"] | components["schemas"]["Estimate"] | components["schemas"]["Organize"];
             };
         };
         responses: {
@@ -6654,7 +7158,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["Preparation"] | components["schemas"]["Wellness"] | components["schemas"]["Ask"] | components["schemas"]["Answer"] | components["schemas"]["TeachBack"] | components["schemas"]["Clarify"];
+                "application/json": components["schemas"]["Preparation"] | components["schemas"]["Wellness"] | components["schemas"]["Ask"] | components["schemas"]["Answer"] | components["schemas"]["TeachBack"] | components["schemas"]["Clarify"] | components["schemas"]["Estimate"] | components["schemas"]["Organize"];
             };
         };
         responses: {
@@ -8276,6 +8780,7 @@ export interface operations {
         parameters: {
             query?: {
                 page?: components["parameters"]["QueryPage"];
+                index?: components["parameters"]["QuerySharedIndex"];
             };
             header: {
                 /** @example patient */
@@ -8390,6 +8895,354 @@ export interface operations {
             403: components["responses"]["Denied"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["CareConflict"];
+            422: components["responses"]["Validation"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    notificationOptions: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @example patient */
+                "X-Role": components["parameters"]["Role"];
+                /** @example arai */
+                "X-Clinic-Id": components["parameters"]["ClinicId"];
+                /** @example arai-center */
+                "X-Branch-Id": components["parameters"]["BranchId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Options"];
+                };
+            };
+            401: components["responses"]["Expired"];
+            403: components["responses"]["Denied"];
+            422: components["responses"]["Validation"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    setNotifications: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @example patient */
+                "X-Role": components["parameters"]["Role"];
+                /** @example arai */
+                "X-Clinic-Id": components["parameters"]["ClinicId"];
+                /** @example arai-center */
+                "X-Branch-Id": components["parameters"]["BranchId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Preference"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Options"];
+                };
+            };
+            401: components["responses"]["Expired"];
+            403: components["responses"]["Denied"];
+            422: components["responses"]["Validation"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    waitStatus: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @example patient */
+                "X-Role": components["parameters"]["Role"];
+                /** @example arai */
+                "X-Clinic-Id": components["parameters"]["ClinicId"];
+                /** @example arai-center */
+                "X-Branch-Id": components["parameters"]["BranchId"];
+            };
+            path: {
+                visit_id: components["parameters"]["PatientVisitId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WaitStatus"];
+                };
+            };
+            401: components["responses"]["Expired"];
+            403: components["responses"]["Denied"];
+            422: components["responses"]["Validation"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    waitChoice: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @example patient */
+                "X-Role": components["parameters"]["Role"];
+                /** @example arai */
+                "X-Clinic-Id": components["parameters"]["ClinicId"];
+                /** @example arai-center */
+                "X-Branch-Id": components["parameters"]["BranchId"];
+            };
+            path: {
+                visit_id: components["parameters"]["PatientVisitId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WaitChoice"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WaitStatus"];
+                };
+            };
+            401: components["responses"]["Expired"];
+            403: components["responses"]["Denied"];
+            422: components["responses"]["Validation"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    familyProfiles: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @example patient */
+                "X-Role": components["parameters"]["Role"];
+                /** @example arai */
+                "X-Clinic-Id": components["parameters"]["ClinicId"];
+                /** @example arai-center */
+                "X-Branch-Id": components["parameters"]["BranchId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FamilyProfile"][];
+                };
+            };
+            401: components["responses"]["Expired"];
+            403: components["responses"]["Denied"];
+            422: components["responses"]["Validation"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    childSummary: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @example patient */
+                "X-Role": components["parameters"]["Role"];
+                /** @example arai */
+                "X-Clinic-Id": components["parameters"]["ClinicId"];
+                /** @example arai-center */
+                "X-Branch-Id": components["parameters"]["BranchId"];
+            };
+            path: {
+                child_id: components["parameters"]["PathChild"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChildSummary"];
+                };
+            };
+            401: components["responses"]["Expired"];
+            403: components["responses"]["Denied"];
+            422: components["responses"]["Validation"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    childDocument: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @example patient */
+                "X-Role": components["parameters"]["Role"];
+                /** @example arai */
+                "X-Clinic-Id": components["parameters"]["ClinicId"];
+                /** @example arai-center */
+                "X-Branch-Id": components["parameters"]["BranchId"];
+            };
+            path: {
+                child_id: components["parameters"]["PathChild"];
+                document_id: components["parameters"]["PatientDocumentId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
+                };
+            };
+            401: components["responses"]["Expired"];
+            403: components["responses"]["Denied"];
+            422: components["responses"]["Validation"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    childBookingStatus: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Уникальный ключ одного действия. Сохраните при повторе. При изменении запроса используйте новый ключ (иначе 422). */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @example patient */
+                "X-Role": components["parameters"]["Role"];
+                /** @example arai */
+                "X-Clinic-Id": components["parameters"]["ClinicId"];
+                /** @example arai-center */
+                "X-Branch-Id": components["parameters"]["BranchId"];
+            };
+            path: {
+                child_id: components["parameters"]["PathChild"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Visit"];
+                };
+            };
+            401: components["responses"]["Expired"];
+            403: components["responses"]["Denied"];
+            422: components["responses"]["Validation"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    childBooking: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Уникальный ключ одного действия. Сохраните при повторе. При изменении запроса используйте новый ключ (иначе 422). */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @example patient */
+                "X-Role": components["parameters"]["Role"];
+                /** @example arai */
+                "X-Clinic-Id": components["parameters"]["ClinicId"];
+                /** @example arai-center */
+                "X-Branch-Id": components["parameters"]["BranchId"];
+            };
+            path: {
+                child_id: components["parameters"]["PathChild"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SlotChoice"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Visit"];
+                };
+            };
+            401: components["responses"]["Expired"];
+            403: components["responses"]["Denied"];
+            422: components["responses"]["Validation"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    transcribeExplanation: {
+        parameters: {
+            query: {
+                consent: components["parameters"]["SpeechConsent"];
+                language: components["parameters"]["SpeechLanguage"];
+            };
+            header: {
+                /** @example patient */
+                "X-Role": components["parameters"]["Role"];
+                /** @example arai */
+                "X-Clinic-Id": components["parameters"]["ClinicId"];
+                /** @example arai-center */
+                "X-Branch-Id": components["parameters"]["BranchId"];
+            };
+            path: {
+                visit_id: components["parameters"]["PatientVisitId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
+                };
+            };
+            401: components["responses"]["Expired"];
+            403: components["responses"]["Denied"];
             422: components["responses"]["Validation"];
             503: components["responses"]["Unavailable"];
         };

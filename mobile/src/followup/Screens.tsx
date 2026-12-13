@@ -40,7 +40,7 @@ function Screen({ page }: { page: Page }) {
     case "stage3": return <Stage3 />;
     case "stage4": return <Stage4 />;
     case "stage5": return <Stage5 />;
-    case "stage6": return <Stage6 />;
+    case "stage6": return <Stage6 key={page.visitId} visitId={page.visitId} />;
     case "more": return <Services />;
     case "profile": return null;
   }

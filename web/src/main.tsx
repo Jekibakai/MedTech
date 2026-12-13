@@ -1,11 +1,12 @@
 import {useState,useEffect,useRef,type ComponentType} from 'react'
 import {createRoot} from 'react-dom/client'
-import {CalendarDays,FlaskConical,ClipboardList,Bus,HeartHandshake,Clock3,ListChecks,UserRoundX,ChartColumn,SlidersHorizontal,Bell,ChevronDown,LogOut,Menu,X,Sparkles,Building2,RotateCcw,RefreshCw,ArrowRight} from 'lucide-react'
+import {CalendarDays,FlaskConical,ClipboardList,Bus,HeartHandshake,Clock3,ListChecks,UserRoundX,ChartColumn,SlidersHorizontal,Bell,ChevronDown,LogOut,Menu,X,Sparkles,Building2,RotateCcw,RefreshCw,ArrowRight,Bot} from 'lucide-react'
 import Login,{Brand,names,roles} from './Login'
 import {AppContext,describe,Problem,request,useQuery,useApp,type T,type Session,type Api} from './core'
 import Booking from './Booking'
 import Clinical from './Clinical'
 import Demand from './Demand'
+import Angime from './Angime'
 import Travel from './Travel'
 import '@fontsource-variable/manrope'
 import './style.css'
@@ -22,8 +23,8 @@ function pages(t:T):Record<string,Nav[]>{
  ['/patient/trip',t('За один приезд','Бір сапарда'),Bus,Travel],
  ['/patient/helpers',t('Помощь близкого','Жақынның көмегі'),HeartHandshake,Travel]],
  doctor:[['/doctor/tasks',t('Приёмы и задачи','Қабылдаулар мен тапсырмалар'),ListChecks,Clinical],['/doctor/visits/demo-visit-16',t('Приём пациента','Пациентті қабылдау'),CalendarDays,Clinical]],
- registrar:[['/clinic/queue',t('Заявки','Өтінімдер'),ClipboardList,Booking],['/clinic/changes',t('Замены и переносы','Ауыстырулар'),UserRoundX,Booking]],
- manager:[['/clinic/demand',t('Спрос без записи','Жазылмаған сұраныс'),ChartColumn,Demand],['/clinic/settings',t('Правила лаборатории','Зертхана ережелері'),SlidersHorizontal,Booking]],
+ registrar:[['/clinic/queue',t('Заявки','Өтінімдер'),ClipboardList,Booking],['/clinic/changes',t('Замены и переносы','Ауыстырулар'),UserRoundX,Booking],['/clinic/angime',t('Диалоги Angime','Angime диалогтары'),Bot,Angime]],
+ manager:[['/clinic/demand',t('Спрос без записи','Жазылмаған сұраныс'),ChartColumn,Demand],['/clinic/settings',t('Правила лаборатории','Зертхана ережелері'),SlidersHorizontal,Booking],['/clinic/angime',t('Angime: режим и эффект','Angime: режим және нәтиже'),Bot,Angime]],
  helper:[['/helper',t('Помощь близкому','Жақынға көмек'),HeartHandshake,Travel]]}
 }
 

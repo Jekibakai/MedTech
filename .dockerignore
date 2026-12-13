@@ -2,6 +2,14 @@
 !pyproject.toml
 !uv.lock
 !main.py
+!web/
+web/**
+!web/package.json
+!web/package-lock.json
+!web/index.html
+!web/tsconfig.json
+!web/src/
+!web/src/**
 !app/
 !app/**/*.py
 !app/web/migrations/*.sql

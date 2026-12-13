@@ -4,7 +4,7 @@ from datetime import date
 from typing import Annotated
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, TypeAdapter
@@ -15,10 +15,14 @@ from app.api.dependencies import IdempotencyKey, MyDoc, require_role
 from app.api.errors import ERRORS, error
 from app.core.config import get_settings
 from app.domain.lab_trends import ExplainRequest, LabExplanation, LabSeriesList
-from app.integrations.mydoc.models import Doctor, RequestContext, Service, Slot
+from app.integrations.mydoc.client import AccessDeniedError
+from app.integrations.mydoc.models import Doctor, FamilyProfile, RequestContext, Service, Slot
+from app.services import angime
 from app.services.doctor import Analysis
+from app.services.family import ChildSummary, child_service, child_summary
 from app.services.lab_trends import LabTrendsService
 from app.services.patient import BookingPreview, Document, Entry, Home, PatientService, Visit
+from app.services.waitlist import WaitChoice, WaitStatus
 
 router = APIRouter(prefix="/patient", tags=["Пациент"])
 
@@ -92,10 +96,16 @@ async def preview(
 
 @router.post("/bookings/confirm", operation_id="confirmBooking", response_model=Visit)
 async def confirm(
-    ctx: BookingContext, client: MyDoc, data: SlotChoice, key: IdempotencyKey
+    request: Request, ctx: BookingContext, client: MyDoc, data: SlotChoice, key: IdempotencyKey
 ) -> Visit | JSONResponse:
     result = await PatientService(client, ctx).confirm(data.slot_id, key)
-    return slot_taken(result) if isinstance(result, list) else result
+    if isinstance(result, list):
+        return slot_taken(result)
+    # Диалог Angime получает итог «записан» только по ответу МИС (отчёт панели, стр. 17).
+    angime.inbox_of(request.app.state).booked(
+        ctx.clinic_id, ctx.branch_id, ctx.user_id, data.slot_id, result.id
+    )
+    return result
 
 
 @router.get("/bookings/status", operation_id="bookingStatus", response_model=Visit)
@@ -120,10 +130,20 @@ async def cancel(ctx: VisitsContext, client: MyDoc, visit_id: str, key: Idempote
 
 @router.post("/visits/{visit_id}/reschedule", operation_id="rescheduleVisit", response_model=Visit)
 async def reschedule(
-    ctx: VisitsContext, client: MyDoc, visit_id: str, data: SlotChoice, key: IdempotencyKey
+    request: Request,
+    ctx: VisitsContext,
+    client: MyDoc,
+    visit_id: str,
+    data: SlotChoice,
+    key: IdempotencyKey,
 ) -> Visit | JSONResponse:
     result = await PatientService(client, ctx).reschedule(visit_id, data.slot_id, key)
-    return slot_taken(result) if isinstance(result, list) else result
+    if isinstance(result, list):
+        return slot_taken(result)
+    alerts = getattr(request.app.state, "alerts", None)
+    if alerts is not None:
+        alerts.waitlist.accepted(ctx, visit_id, data.slot_id)
+    return result
 
 
 @router.get("/history", operation_id="history")
@@ -212,3 +232,60 @@ def attachment(doc: Document, document_id: str) -> str:
     fallback = re.sub(r"[^A-Za-z0-9._-]", "_", document_id) + extension
     name = f"{doc.name} {doc.date.isoformat()}{extension}"
     return f"attachment; filename=\"{fallback}\"; filename*=UTF-8''{quote(name)}"
+
+
+@router.get("/visits/{visit_id}/waitlist", operation_id="waitStatus")
+async def wait_status(
+    request: Request, ctx: VisitsContext, client: MyDoc, visit_id: str
+) -> WaitStatus:
+    return await request.app.state.alerts.waitlist.status(client, ctx, visit_id)
+
+
+@router.put("/visits/{visit_id}/waitlist", operation_id="waitChoice")
+async def wait_choice(
+    request: Request, ctx: VisitsContext, client: MyDoc, visit_id: str, data: WaitChoice
+) -> WaitStatus:
+    return await request.app.state.alerts.waitlist.status(client, ctx, visit_id, data)
+
+
+@router.get("/family", operation_id="familyProfiles")
+async def family_profiles(ctx: VisitsContext, client: MyDoc) -> list[FamilyProfile]:
+    return await client.family_profiles(ctx)
+
+
+@router.get("/family/{child_id}", operation_id="childSummary")
+async def family_summary(ctx: VisitsContext, client: MyDoc, child_id: str) -> ChildSummary:
+    return await child_summary(client, ctx, child_id)
+
+
+@router.get("/family/{child_id}/documents/{document_id}", operation_id="childDocument")
+async def child_document(
+    ctx: DocumentsContext, client: MyDoc, child_id: str, document_id: str
+) -> str:
+    service = await child_service(client, ctx, child_id, "documents")
+    if not any(
+        d.id == document_id and d.branch_id == ctx.branch_id and d.media_type == "text/plain"
+        for d in await service.documents(None)
+    ):
+        raise AccessDeniedError
+    return (await client.download_document(service.ctx, document_id)).decode("utf-8")
+
+
+@router.post("/family/{child_id}/booking", operation_id="childBooking", response_model=Visit)
+async def child_booking(
+    ctx: BookingContext, client: MyDoc, child_id: str, data: SlotChoice, key: IdempotencyKey
+) -> Visit | JSONResponse:
+    service = await child_service(client, ctx, child_id, "booking")
+    result = await service.confirm(data.slot_id, key)
+    return slot_taken(result) if isinstance(result, list) else result
+
+
+@router.get("/family/{child_id}/booking", operation_id="childBookingStatus")
+async def child_booking_status(
+    ctx: BookingContext, client: MyDoc, child_id: str, key: IdempotencyKey
+) -> Visit:
+    service = await child_service(client, ctx, child_id, "booking")
+    visit = await service.status(key)
+    if visit.slot.branch_id != ctx.branch_id:
+        raise AccessDeniedError
+    return visit

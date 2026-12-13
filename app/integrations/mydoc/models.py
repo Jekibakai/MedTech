@@ -134,3 +134,10 @@ class ContextOverview:
 class SignatureImages:
     signature: bytes
     stamp: bytes
+
+
+@dataclass(frozen=True, slots=True)
+class FamilyProfile:
+    id: str
+    name: str
+    verified: bool

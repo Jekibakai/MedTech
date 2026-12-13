@@ -91,6 +91,7 @@ function Payment({ visit, patient }: { visit: Visit; patient: PatientScope }) {
   const payments = usePayments(patient);
   const payment = payments.data?.find((p) => p.visit_id === visit.id);
   if (!payments.isSuccess) return null;
+  if (visit.slot.clinic_id === 'md') return <Button title={t('payments.open')} onPress={() => router.push('/patient/payments')} />;
   return (
     <Card>
       <AppText variant="subtitle">{t('payments.title')}</AppText>

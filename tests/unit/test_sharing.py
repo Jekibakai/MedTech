@@ -165,3 +165,22 @@ def test_qr_from_digitized_history_rechecks_every_pdf_page(api, cardiologist):
         assert preview.content == original.content and preview.content.startswith(b"\x89PNG")
         send(api, f"{PATIENT}/{grant['id']}/revoke")
         assert api.get(path, headers=cardiologist).status_code == 403
+
+
+def test_pair_is_atomic_and_has_separate_open_times(api, cardiologist):
+    second = upload(api, PNG)
+    for invalid, status in ((ULTRASOUND, 422), ("unknown", 403)):
+        send(api, PATIENT, REQUEST | {"second_document_id": invalid}, status=status)
+    assert api.get(PATIENT).json() == []
+    pair = send(api, PATIENT, REQUEST | {"second_document_id": second})
+    grant = send(api, CLAIM, {"token": pair["token"]}, cardiologist)
+    send(api, CLAIM, {"token": pair["token"]}, cardiologist, status=403)
+    path = f"{DOCTOR}/{grant['id']}/content"
+    assert api.get(path + "?index=2", headers=cardiologist).status_code == 422
+    assert api.get(path + "?index=1", headers=cardiologist).status_code == 200
+    audit = api.get(PATIENT).json()[0]
+    assert audit["second"]["opened_at"] and not audit["opened_at"]
+    assert api.get(path, headers=cardiologist).status_code == 200
+    send(api, f"{PATIENT}/{grant['id']}/revoke")
+    for index in (0, 1):
+        assert api.get(f"{path}?index={index}", headers=cardiologist).status_code == 403

@@ -34,6 +34,7 @@ class Session:
     tokens: Tokens
     expires_at: float
     refresh_until: float
+    session_id: str
 
 
 class Sessions:
@@ -53,13 +54,29 @@ class Sessions:
         del self._access[session.tokens.access_token]
         del self._refresh[session.tokens.refresh_token]
 
-    def issue(self, user_id: str) -> Tokens:
+    def session_id(self, token: str) -> str:
+        self.user(token)
+        return self._access[token].session_id
+
+    def active(self, session_id: str) -> bool:
+        return any(
+            s.session_id == session_id and self.clock() < s.refresh_until
+            for s in self._refresh.values()
+        )
+
+    def issue(self, user_id: str, session_id: str | None = None) -> Tokens:
         now = self.clock()
         for session in list(self._refresh.values()):
             if now >= session.refresh_until:
                 self._revoke(session)
         tokens = Tokens(token_urlsafe(32), token_urlsafe(32), self.access_ttl, self.refresh_ttl)
-        session = Session(user_id, tokens, now + self.access_ttl, now + self.refresh_ttl)
+        session = Session(
+            user_id,
+            tokens,
+            now + self.access_ttl,
+            now + self.refresh_ttl,
+            session_id or token_urlsafe(24),
+        )
         self._access[tokens.access_token] = self._refresh[tokens.refresh_token] = session
         return tokens
 
@@ -74,7 +91,7 @@ class Sessions:
         if not session or self.clock() >= session.refresh_until:
             raise SessionExpired
         self._revoke(session)
-        return self.issue(session.user_id)
+        return self.issue(session.user_id, session.session_id)
 
     def logout(self, token: str) -> None:
         self.user(token)

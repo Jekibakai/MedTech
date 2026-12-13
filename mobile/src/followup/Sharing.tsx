@@ -37,6 +37,7 @@ function NewShare({ documents, onCancel, onIssue }: {
 }) {
   const { t, clinic } = useApp();
   const [selected, select] = useState<string>();
+  const [second, setSecond] = useState<string>();
   const doc = documents.find(d => d.id === selected);
   const recipients = useFetch<Recipient[]>(doc ? "/patient/share-recipients" : undefined);
   const [target, setTarget] = useState<Recipient>();
@@ -48,7 +49,7 @@ function NewShare({ documents, onCancel, onIssue }: {
   async function issue() {
     if (!doc || !target) return;
     const result = await send<Receipt>(patientPath, {
-      document_id: doc.id, doctor_id: target.doctor_id, branch_id: target.branch_id, minutes,
+      document_id: doc.id, second_document_id: second, doctor_id: target.doctor_id, branch_id: target.branch_id, minutes,
     } satisfies Models["CreateShare"]);
     if (result) onIssue(result);
   }
@@ -58,13 +59,17 @@ function NewShare({ documents, onCancel, onIssue }: {
       <IconButton label={t("Закрыть", "Жабу")} icon="x" onPress={onCancel} />
     </Row>
     {!doc ? <>
-      <Small>{t("Выберите один документ, снимок или результат из клиники", "Бір құжатты, суретті немесе нәтижені таңдаңыз")} «{clinic}»</Small>
+      <Small>{t("Выберите первый документ из клиники", "Бірінші құжатты таңдаңыз")} «{clinic}»</Small>
       <Field placeholder={t("Название или дата", "Атауы немесе күні")} value={search} onChangeText={setSearch} />
       {!options.length && <Small>{t("Подходящих документов нет.", "Сәйкес құжаттар жоқ.")}</Small>}
       {options.map(d => <ListLink key={d.id} label={d.name} icon={d.kind === "ultrasound" ? "activity" : "file-text"}
         sub={date(d.date)} onPress={() => select(d.id)} />)}
     </> : <>
-      <ListLink icon="file" label={doc.name} sub={date(doc.date) + " · " + clinic} onPress={() => select(undefined)} />
+      <ListLink icon="file" label={doc.name} sub={date(doc.date) + " · " + clinic} onPress={() => { select(undefined); setSecond(undefined); }} />
+      <Small>{t("Второй документ по желанию", "Қаласаңыз, екінші құжатты таңдаңыз")}</Small>
+      {documents.filter(d => d.id !== doc.id && !d.media_type.startsWith("video/")).map(d =>
+        <ListLink key={d.id} label={d.name} sub={date(d.date)} icon={second === d.id ? "check-circle" : "circle"}
+          onPress={() => setSecond(second === d.id ? undefined : d.id)} />)}
       <Divider />
       <Small>{t("Получатель", "Алушы")}</Small>
       {!recipients.value ? <State error={recipients.error} /> :
@@ -76,8 +81,8 @@ function NewShare({ documents, onCancel, onIssue }: {
       <Small>{t("Доступ с момента создания кода", "Код жасалған сәттен бастап рұқсат")}</Small>
       <Group>{([15, 30, 60] as const).map(n => <Choice key={n} active={minutes === n}
         label={n + t(" мин", " мин")} onPress={() => setMinutes(n)} />)}</Group>
-      <Hint>{t("Только выбранный врач сможет открыть этот файл. Вы можете отозвать доступ в любое время.",
-        "Бұл файлды тек таңдалған дәрігер аша алады. Рұқсатты кез келген уақытта қайтарып алуға болады.")}</Hint>
+      <Hint>{t("Только выбранный врач сможет открыть выбранные файлы. Вы можете отозвать доступ в любое время.",
+        "Таңдалған файлдарды тек таңдалған дәрігер аша алады. Рұқсатты кез келген уақытта қайтарып алуға болады.")}</Hint>
       <ErrorLine text={error} />
       <Button icon="grid" disabled={!target || busy} label={t("Создать одноразовый QR", "Бір реттік QR жасау")} onPress={() => void issue()} />
     </>}
@@ -119,6 +124,12 @@ function ShareHistory({ share, token, onChange }: { share: Share; token?: string
     {share.opened_at ? <Label style={{ color: colors.primary }}>
       {t("Документ открыт", "Құжат ашылды")} · {when(share.opened_at)}
     </Label> : <Small>{t("Файл ещё не открывали", "Файл әлі ашылған жоқ")}</Small>}
+    {share.second && <>
+      <Heading>{share.second.name}</Heading>
+      <Small>{date(share.second.date)} · {share.second.opened_at
+        ? t("Открыт ", "Ашылды ") + when(share.second.opened_at)
+        : t("Файл ещё не открывали", "Файл әлі ашылған жоқ")}</Small>
+    </>}
     <ErrorLine text={error} />
     {live(share) && <Button tone="secondary" icon="lock" disabled={busy} label={t("Отозвать доступ", "Рұқсатты қайтару")} onPress={() => void revoke()} />}
   </Card>;
@@ -152,12 +163,12 @@ export function PatientSharing({ documents }: { documents: Document[] }) {
   </>;
 }
 
-function SharedPreview({ share }: { share: Share }) {
+function SharedPreview({ share, id, index }: { share: Models["SharedFile"]; id: string; index: number }) {
   const { raw, t, revision } = useApp();
   const [page, setPage] = useState(1);
   const [pages, setPages] = useState(1);
   const [plain, setPlain] = useState<{ text?: string; error?: string }>({});
-  const path = doctorPath + "/" + encodeURIComponent(share.id) + "/content";
+  const path = doctorPath + "/" + encodeURIComponent(id) + "/content?index=" + index;
   useEffect(() => {
     if (share.media_type !== "text/plain") return;
     let valid = true;
@@ -167,7 +178,7 @@ function SharedPreview({ share }: { share: Share }) {
   }, [path, raw, t, revision, share.media_type]);
   if (share.media_type === "text/plain") return plain.text ? <Label>{plain.text}</Label> : <State error={plain.error} />;
   return <>
-    <PrivateImage path={path + "?page=" + page} onPages={setPages} />
+    <PrivateImage path={path + "&page=" + page} onPages={setPages} />
     {pages > 1 && <Row style={{ justifyContent: "space-between" }}>
       <Button tone="secondary" label={t("Назад", "Артқа")} disabled={page <= 1} onPress={() => setPage(page - 1)} />
       <Label>{page} / {pages}</Label>
@@ -241,11 +252,18 @@ export function DoctorSharing() {
     {shares.error && <State error={shares.error} />}
     {shares.value?.map(s => <Card key={s.id}>
       <Badge>{t("До ", "Мерзімі ") + when(s.expires_at)}</Badge>
-      <Heading>{s.name}</Heading>
-      <Small>{s.patient_name} · {s.clinic} · {date(s.date)}</Small>
-      {opened === s.id && <SharedPreview share={s} />}
-      <Button label={opened === s.id ? t("Скрыть документ", "Құжатты жасыру") : t("Открыть документ", "Құжатты ашу")}
-        icon="file" tone="secondary" onPress={() => setOpened(opened === s.id ? undefined : s.id)} />
+      <Small>{s.patient_name} · {s.clinic}</Small>
+      {[s, s.second].map((file, index) => {
+        if (!file) return null;
+        const key = index === 0 ? s.id : s.id + "-second";
+        return <View key={key} style={{ gap: 8 }}>
+          <Heading>{file.name}</Heading>
+          <Small>{date(file.date)}</Small>
+          {opened === key && <SharedPreview share={file} id={s.id} index={index} />}
+          <Button label={opened === key ? t("Скрыть документ", "Құжатты жасыру") : t("Открыть документ", "Құжатты ашу")}
+            icon="file" tone="secondary" onPress={() => setOpened(opened === key ? undefined : key)} />
+        </View>;
+      })}
     </Card>)}
   </>;
 }

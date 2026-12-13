@@ -1,5 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
+import { DuplicateCheck, useDuplicateCheck } from "../patient/DuplicateCheck";
+import { sameTerms } from "../patient/extra/guards";
+import { scopeOf } from "../patient/data";
 import { ApiError, newKey } from "./api";
 import { feedback, useAction, useApp, useLoad } from "./context";
 import { date, dayOffset, money, when } from "./format";
@@ -82,13 +85,15 @@ export function Slots({ serviceId, repeat, reschedule }: { serviceId?: string; r
 /* ───────────── Confirm ───────────── */
 
 export function Confirm({ slotId, repeat, reschedule }: { slotId: string; repeat?: Repeat; reschedule?: string }) {
-  const { t, get, post, go, revision, refresh, features } = useApp();
+  const { t, get, post, go, revision, refresh, features, clinicId, branchId, back } = useApp();
   const [preview, setPreview] = useState<Preview>();
   const [loadError, setLoadError] = useState("");
   const [alternatives, setAlternatives] = useState<Slot[]>();
   const [visit, setVisit] = useState<Visit>();
   const [linked, setLinked] = useState<Receipt>();
   const [linkError, setLinkError] = useState("");
+  const [uncertain,setUncertain]=useState(false);
+  const check = useDuplicateCheck(scopeOf({role:"patient",clinicId,branchId}),slotId,features.includes("compare_visits"),!!preview && !visit && !uncertain,reschedule);
   const rescheduleKey = useRef(newKey());
   const { run, busy, error, setError } = useAction();
   const linking = useAction();
@@ -111,9 +116,20 @@ export function Confirm({ slotId, repeat, reschedule }: { slotId: string; repeat
     } catch (e) { setLinkError(feedback(e, t, true)); throw e }
   });
   const confirm = () => run(async () => {
+    let submitted = uncertain;
     try {
+      if (!uncertain) {
+        const refreshed=await get<Preview>(`/patient/slots/${id(slotId)}`);
+        if (!preview || !sameTerms(preview, refreshed) || refreshed.slot.id !== slotId ||
+            refreshed.slot.clinic_id !== clinicId || refreshed.slot.branch_id !== branchId) {
+          setPreview(refreshed);
+          setError(t("Условия изменились. Проверьте ещё раз.","Шарттар өзгерді. Қайта тексеріңіз."));
+          return;
+        }
+      }
       // Booking: the client keeps one key per slot and checks /patient/bookings/status after a lost answer.
       // Reschedule: the key lives until the outcome is known, MyDoc checks it before applying again.
+      submitted = true;
       const result = reschedule
         ? await post<Visit>(`/patient/visits/${id(reschedule)}/reschedule`, { slot_id: slotId }, rescheduleKey.current)
         : await post<Visit>("/patient/bookings/confirm", { slot_id: slotId });
@@ -122,6 +138,7 @@ export function Confirm({ slotId, repeat, reschedule }: { slotId: string; repeat
       refresh();
       if (repeat) void link(result);
     } catch (e) {
+      setUncertain(submitted && e instanceof ApiError && e.uncertain);
       if (e instanceof ApiError && e.status === 409) {
         setAlternatives(e.alternatives ?? []);
         setError(t("Это время уже заняли. Выберите другое.", "Бұл уақытты біреу алып қойды. Басқасын таңдаңыз."));
@@ -167,7 +184,8 @@ export function Confirm({ slotId, repeat, reschedule }: { slotId: string; repeat
       <Row style={{ justifyContent: "space-between" }}><Small>{t("Стоимость", "Құны")}</Small><Label style={{ fontWeight: "700" }}>{money(preview.slot.price, t)}</Label></Row>
     </Card>
     <ErrorLine text={error} />
-    {!alternatives && <Button icon="check" disabled={busy}
+    {!alternatives && !uncertain && <DuplicateCheck check={check} moving={!!reschedule} dismiss={back} move={id=>go({name:"confirm",slotId,repeat,reschedule:id})} />}
+    {!alternatives && <Button icon="check" disabled={busy || (!uncertain && !check.ready)}
       label={busy ? t("Проверяем запись…", "Жазылу тексерілуде…") : reschedule ? t("Перенести на это время", "Осы уақытқа ауыстыру") : t("Подтвердить запись", "Жазылуды растау")}
       onPress={() => void confirm()} />}
     <Small>{t("Перед подтверждением МИС ещё раз проверит, что время свободно.", "Растау алдында МАЖ уақыттың бос екенін тағы тексереді.")}</Small>
@@ -203,11 +221,35 @@ function PlanCard({ plan }: { plan: VisitPlan }) {
 }
 
 export function Angime() {
-  const { t, kk, post, go, features } = useApp();
+  const { t, kk, post, get, go, features } = useApp();
   const [history, setHistory] = useState<ChatMessage[]>([]);
   const [text, setText] = useState("");
   const [reply, setReply] = useState<Chat>();
   const { run, busy, error } = useAction();
+  const staffSeen = useRef(0);
+  const [staffMode, setStaffMode] = useState<string | null>(null);
+  // Опрашиваем, пока диалог открыт: режим «С проверкой» или «Ручной» включает администратор в панели.
+  const waiting = history.length > 0;
+  // Ответы администратора из панели Angime приходят сюда же, пока диалог у сотрудника.
+  useEffect(() => {
+    if (!waiting || !features.includes("chat")) return;
+    let alive = true;
+    const poll = async () => {
+      try {
+        const inbox = await get<components["schemas"]["StaffMessages"]>("/chat/inbox");
+        if (!alive) return;
+        setStaffMode(inbox.mode);
+        const fresh = inbox.messages.slice(staffSeen.current);
+        if (fresh.length) {
+          staffSeen.current = inbox.messages.length;
+          setHistory(old => [...old, ...fresh.map(m => ({ sender_type: "admin" as const, text: m.text }))]);
+        }
+      } catch { /* следующая попытка через интервал */ }
+    };
+    void poll();
+    const timer = setInterval(() => void poll(), 8000);
+    return () => { alive = false; clearInterval(timer); };
+  }, [waiting]);
   if (!features.includes("chat")) return <State empty={t("Angime недоступен в этом филиале.", "Бұл филиалда Angime қолжетімсіз.")} />;
   const send = () => run(async () => {
     const message = text.trim();
@@ -226,7 +268,7 @@ export function Angime() {
       "Қай дәрігерге немесе қызметке және қашан жазылғыңыз келетінін жазыңыз.")}</Label></Card>}
     {history.map((m, i) => <View key={i} style={{ alignItems: m.sender_type === "patient" ? "flex-end" : "flex-start" }}>
       <Card style={{ maxWidth: "92%", padding: 14, gap: 4, backgroundColor: m.sender_type === "patient" ? colors.soft : colors.lavender }}>
-        <Small style={{ fontWeight: "600" }}>{m.sender_type === "patient" ? t("Вы", "Сіз") : "Angime"}</Small>
+        <Small style={{ fontWeight: "600" }}>{m.sender_type === "patient" ? t("Вы", "Сіз") : m.sender_type === "admin" ? t("Администратор клиники", "Емхана әкімшісі") : "Angime"}</Small>
         <Label>{m.text}</Label>
       </Card>
     </View>)}
@@ -240,6 +282,7 @@ export function Angime() {
       {features.includes("visits") && <Button tone="secondary" icon="layers" label={t("Выбрать и подтвердить план", "Жоспарды таңдап растау")} onPress={() => go({ name: "stage4" })} />}
     </>}
     {reply?.planner?.reason ? <Small>{reply.planner.reason}</Small> : null}
+    {staffMode === "review" || staffMode === "manual" ? <Small>{t("Диалог ведёт администратор клиники — ответ появится здесь.", "Диалогты емхана әкімшісі жүргізеді — жауап осында шығады.")}</Small> : null}
     {reply?.handoff_reason ? <Card><Label>{t("Этот вопрос лучше решить с администратором клиники.", "Бұл сұрақты емхана әкімшісімен шешкен дұрыс.")}</Label></Card> : null}
     <ErrorLine text={error} />
     {error ? <Button tone="secondary" icon="calendar" label={t("Открыть расписание", "Кестені ашу")} onPress={() => go({ name: "slots" })} /> : null}

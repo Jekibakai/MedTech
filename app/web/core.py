@@ -37,8 +37,8 @@ FEATURES = {
         "W07": "booking",
     },
     "doctor": {"W02": "chart", "W03": "schedule", "W06": "care"},
-    "registrar": {"W01": "requests", "W04": "moves"},
-    "manager": {"W01": "rules", "W03": "demand"},
+    "registrar": {"W01": "requests", "W04": "moves", "A01": "angime"},
+    "manager": {"W01": "rules", "W03": "demand", "A01": "angime"},
     "helper": {"W05": "grants"},
 }
 
@@ -91,7 +91,13 @@ class Workspace:
         return self.live if live else self.client
 
     def reset(self):
+        from app.services import angime
+
         self.client = fixtures()
+        box = angime.inbox_of(self.gateway.state)
+        box.reset()
+        if isinstance(getattr(self.gateway.state, "mydoc", None), FakeMyDocClient):
+            angime.seed(box)
         self.db.execute("DELETE FROM workflow")
         self.db.execute("DELETE FROM event")
         self.db.execute("DELETE FROM operation")

@@ -8,6 +8,7 @@
 
 from app.core.config import Settings
 from app.integrations.mydoc.fake import FakeMyDocClient
+from app.integrations.notifications import Delivery
 
 
 def build_client(settings: Settings) -> FakeMyDocClient | None:
@@ -33,6 +34,7 @@ def build_client(settings: Settings) -> FakeMyDocClient | None:
             clinic_name=settings.mydoc_clinic_name,
             source_id=settings.mydoc_patient_source,
         )
+        client.green = Delivery(settings)
     elif settings.mydoc_use_fake:
         client = FakeMyDocClient.with_visits()
     else:

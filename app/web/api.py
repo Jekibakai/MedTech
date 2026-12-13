@@ -102,6 +102,8 @@ def cookie(response, name, value):
 def module(path):
     parts = path.split("/")
     resource = parts[2] if len(parts) > 2 else ""
+    if resource == "angime":
+        return "A01"
     if resource == "reuse":
         return "W02"
     if resource in {"demand", "demand-events", "shifts"}:
@@ -232,7 +234,7 @@ async def dispatch(ws, req, path, call_next):
 
 
 def create_api(ws):
-    from app.web import booking, clinical, demand, travel
+    from app.web import angime, booking, clinical, demand, travel
     from app.web.commitments import notify_due
 
     web = FastAPI(
@@ -243,7 +245,7 @@ def create_api(ws):
         openapi_url="/web/openapi.json",
         redoc_url=None,
     )
-    for router in (booking.router, clinical.router, travel.router, demand.router):
+    for router in (booking.router, clinical.router, travel.router, demand.router, angime.router):
         web.include_router(router)
 
     @web.exception_handler(RequestValidationError)
@@ -367,7 +369,7 @@ def create_api(ws):
 
     def events(ctx):
         prefixes = {
-            "registrar": ("/clinic/queue", "/clinic/changes"),
+            "registrar": ("/clinic/queue", "/clinic/changes", "/clinic/angime"),
             "manager": ("/clinic/demand", "/clinic/settings"),
         }
         return [

@@ -6,8 +6,11 @@ import { useTranslation } from 'react-i18next';
 import { api, unwrap } from '@/api/client';
 import { formatDateTime, formatMoney } from '@/domain/format';
 import { type Visit, scopeOf, usePatient } from '@/patient/data';
+import { DuplicateCheck, useDuplicateCheck } from '@/patient/DuplicateCheck';
 import { priced, sameTerms } from '@/patient/extra/guards';
 import { type SafeOperation, alternativesOf, useSafeSubmit } from '@/patient/safeSubmit';
+import { pageHref } from '@/followup/Provider';
+import { switchContext } from '@/session/actions';
 import { Chips, QueryState } from '@/patient/ui';
 import { AppText, Button, Card, InfoRow, Notice, Screen } from '@/ui/components';
 import { errorText } from '@/ui/errorText';
@@ -27,6 +30,7 @@ export default function ConfirmBooking() {
   );
   const scope = useMemo(() => (option ? scopeOf(option) : null), [option]);
   const [slotId, setSlotId] = useState(params.slotId);
+  const [switchFailed, setSwitchFailed] = useState(false);
   const [booked, setBooked] = useState<Visit | null>(null);
 
   const previewQuery = useMemo(
@@ -74,6 +78,8 @@ export default function ConfirmBooking() {
     [queryClient, previewQuery, scope, slotId, quoted, option, needsPrice],
   );
   const booking = useSafeSubmit(operation);
+  const check = useDuplicateCheck(scope, slotId, !!option?.branch.features.includes('compare_visits'),
+    !!quoted && !booked && !booking.uncertain);
   const alternatives = booking.uncertain ? null : alternativesOf(booking.error) ?? alternativesOf(preview.error);
 
   if (!scope || typeof slotId !== 'string' || !slotId.trim()) {
@@ -163,6 +169,19 @@ export default function ConfirmBooking() {
         </QueryState>
       )}
 
+      {quoted && !alternatives && !booking.uncertain && <DuplicateCheck check={check}
+        dismiss={() => router.back()} move={async id => {
+          if (!option) return;
+          const { clinicId, branchId } = option;
+          try {
+            if (clinicId !== patient.context.clinicId || branchId !== patient.context.branchId)
+              await switchContext({ role: 'patient', clinicId, branchId });
+            router.push(pageHref('patient', { name: 'confirm', slotId, reschedule: id }));
+          } catch {
+            setSwitchFailed(true);
+          }
+        }} />}
+      {switchFailed && <Notice tone="error" text={t('patient.noAccess')} />}
       {booking.error !== null && !alternatives && (
         <Notice tone="error" text={booking.uncertain ? t('safe.uncertain') :
           booking.error instanceof Error && booking.error.message === 'changed_terms'
@@ -173,7 +192,7 @@ export default function ConfirmBooking() {
         <Button
           title={booking.uncertain ? t('safe.checkAndRetry') : t('booking.confirm')}
           loading={booking.pending}
-          disabled={!booking.uncertain && (!preview.isSuccess || missingPrice)}
+          disabled={!booking.uncertain && (!preview.isSuccess || missingPrice || !check.ready)}
           onPress={confirm}
         />
       )}

@@ -30,6 +30,8 @@ function Planner() {
   const [chosen, setChosen] = useState<string[]>([]);
   const [from, setFrom] = useState(today);
   const [to, setTo] = useState(dayOffset(today, 13));
+  const [budget,setBudget]=useState("");
+  const [gap,setGap]=useState("");
   const [morning, setMorning] = useState(true);
   const [latest, setLatest] = useState("");
   const [preferred, setPreferred] = useState("");
@@ -50,7 +52,8 @@ function Planner() {
     if (!isDate(from) || !isDate(to) || from > to) return t("Укажите период ГГГГ-ММ-ДД, начало не позже конца.", "Кезеңді ЖЖЖЖ-АА-КК түрінде енгізіңіз, басы соңынан кеш емес.");
     if (to > dayOffset(from, 30)) return t("Период — не больше 31 дня.", "Кезең — 31 күннен аспайды.");
     if ((latest && !isTime(latest)) || (preferred && !isTime(preferred))) return t("Время — в формате ЧЧ:ММ, например 11:00.", "Уақыт — СС:ММ түрінде, мысалы 11:00.");
-    return { service_ids: chosen, date_from: from, date_to: to, morning_only: morning, latest_end: latest || null, preferred_end: preferred || null, priority };
+    if (Number(gap)>1440 || Number(budget)>100000000) return t("Проверьте лимит суммы и перерыва.", "Сома мен үзіліс шегін тексеріңіз.");
+    return { max_total:budget ? Number(budget):null,max_break:gap ? Number(gap):null, service_ids: chosen, date_from: from, date_to: to, morning_only: morning, latest_end: latest || null, preferred_end: preferred || null, priority };
   }
   async function search(query = build(), note = "") {
     if (typeof query === "string") { setError(query); return; }
@@ -84,12 +87,16 @@ function Planner() {
         <View style={{ flex: 1, gap: 6 }}><Label>{t("С даты", "Бастап")}</Label><Field value={from} onChangeText={v => { setFrom(v); setResult(undefined); }} maxLength={10} placeholder={today} /></View>
         <View style={{ flex: 1, gap: 6 }}><Label>{t("По дату", "Дейін")}</Label><Field value={to} onChangeText={v => { setTo(v); setResult(undefined); }} maxLength={10} placeholder={today} /></View>
       </Row>
-      <Check label={t("Только утром (обязательно)", "Тек таңертең (міндетті)")} value={morning} onChange={setMorning} />
+      <Check label={t("Только утром (обязательно)", "Тек таңертең (міндетті)")} value={morning} onChange={v=>{setMorning(v);setResult(undefined)}} />
       <Row>
-        <View style={{ flex: 1, gap: 6 }}><Label>{t("Закончить не позже", "Кешіктірмей аяқтау")}</Label><Field value={latest} onChangeText={setLatest} placeholder="11:00" maxLength={5} keyboardType="numbers-and-punctuation" /></View>
-        <View style={{ flex: 1, gap: 6 }}><Label>{t("Желательно до", "Жақсысы дейін")}</Label><Field value={preferred} onChangeText={setPreferred} placeholder="10:30" maxLength={5} keyboardType="numbers-and-punctuation" /></View>
+        <View style={{ flex: 1, gap: 6 }}><Label>{t("Закончить не позже", "Кешіктірмей аяқтау")}</Label><Field value={latest} onChangeText={v=>{setLatest(v);setResult(undefined)}} placeholder="11:00" maxLength={5} keyboardType="numbers-and-punctuation" /></View>
+        <View style={{ flex: 1, gap: 6 }}><Label>{t("Желательно до", "Жақсысы дейін")}</Label><Field value={preferred} onChangeText={v=>{setPreferred(v);setResult(undefined)}} placeholder="10:30" maxLength={5} keyboardType="numbers-and-punctuation" /></View>
       </Row>
       <Small>{t("«Не позже» — обязательное условие, «желательно» — предпочтение.", "«Кешіктірмей» — міндетті шарт, «жақсысы» — қалау.")}</Small>
+      <Label>{t("Максимальная стоимость всей поездки, ₸", "Барлық қызметтің ең жоғары құны, ₸")}</Label>
+      <Field value={budget} keyboardType="numeric" maxLength={9} placeholder={t("Без ограничения", "Шектеусіз")} onChangeText={v=>{setBudget(v.replace(/\D/g,""));setResult(undefined)}} />
+      <Label>{t("Максимальный перерыв, мин", "Ең ұзақ үзіліс, мин")}</Label>
+      <Field value={gap} keyboardType="numeric" maxLength={4} placeholder={t("Без ограничения", "Шектеусіз")} onChangeText={v=>{setGap(v.replace(/\D/g,""));setResult(undefined)}} />
       <Label>{t("Что важнее", "Не маңызды")}</Label>
       <Group>
         <Choice label={t("Меньше времени", "Аз уақыт")} active={priority === "duration"} onPress={() => setPriority("duration")} />

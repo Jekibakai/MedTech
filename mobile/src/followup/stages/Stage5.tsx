@@ -22,7 +22,7 @@ type Appointment = M["Appointment"];
 
 const CONSENT_ITEMS = [
   ["recording", "Запись приёма", "Қабылдауды жазу", "Врач может включить диктофон на этом визите.", "Дәрігер осы қабылдауда диктофонды қоса алады."],
-  ["store_audio", "Хранение аудио", "Аудионы сақтау", "Запись хранится в МИС клиники, её можно прослушать по правам.", "Жазба емхананың МАЖ-да сақталады."],
+  ["store_audio", "Хранение аудио", "Аудионы сақтау", "Запись временно хранится на сервере приложения. Доступ по правам.", "Жазба қолданба серверінде уақытша сақталады."],
   ["transcript", "Черновик протокола", "Хаттама жобасы", "Врач готовит черновик по расшифровке и сам проверяет каждое поле.", "Дәрігер әр өрісті өзі тексереді."],
   ["external", "Внешняя обработка", "Сыртқы өңдеу", "Расшифровка и подсказки сервисом ИИ. Можно отказаться — врач заполнит вручную.", "ЖИ қызметі арқылы өңдеу. Бас тартуға болады."],
 ] as const;
@@ -58,7 +58,7 @@ async function recordedBytes(uri: string): Promise<Uint8Array> {
   return await new File(uri).bytes();
 }
 
-function Recorder({ onDone, disabled }: { onDone: (bytes: Uint8Array) => Promise<void>; disabled?: boolean }) {
+export function Recorder({ onDone, disabled }: { onDone: (bytes: Uint8Array) => Promise<void>; disabled?: boolean }) {
   const { t } = useApp();
   const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
   const state = useAudioRecorderState(recorder, 500);
@@ -228,7 +228,7 @@ function DoctorVisit({ visitId }: { visitId: string }) {
     {c.recording && c.store_audio && <Card>
       <Heading>{t("Запись приёма", "Қабылдау жазбасы")}</Heading>
       <Recorder disabled={action.busy} onDone={bytes => action.run(async () => setReceipt(await send(`/doctor/visits/${visitId}/voice`, bytes, "visit-" + visitId)))} />
-      {receipt && <Small>{t("Сохранено в МИС", "МАЖ-да сақталды")} · {Math.ceil(receipt.size / 1024)} КБ</Small>}
+      {receipt && <Small>{t("Сохранено на сервере приложения", "Қолданба серверінде сақталды")} · {Math.ceil(receipt.size / 1024)} КБ</Small>}
     </Card>}
     {c.transcript && <Card>
       <Heading>{t("Черновик протокола", "Хаттама жобасы")}</Heading>

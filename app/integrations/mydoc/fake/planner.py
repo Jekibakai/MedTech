@@ -105,7 +105,8 @@ class FakePlannerMixin:
 
     @mis_call
     async def planner_check(self, ctx: RequestContext, query: DuplicateCheck) -> DuplicateResult:
-        rules = self._planner_access(ctx)
+        patient.check_access(self, ctx, "booking")
+        patient.check_access(self, ctx, "visits")
         if query.cross_clinic:
             patient.check_access(self, ctx, "compare_visits")
         slot = await self.patient_slot(ctx, query.slot_id)
@@ -123,7 +124,7 @@ class FakePlannerMixin:
             )
             if not task:
                 raise AccessDeniedError
-        self._planner_access(ctx)
+        patient.check_access(self, ctx, "visits")
         if query.cross_clinic:
             patient.check_access(self, ctx, "compare_visits")
         grants = self.grants[ctx.user_id]["patient"]
@@ -135,7 +136,8 @@ class FakePlannerMixin:
             and (c.id == ctx.clinic_id or (query.cross_clinic and "compare_visits" in grants[b.id]))
         }
         warnings = []
-        day = slot.start.astimezone(rules.timezone).date()
+        timezone = self.planner_state.rules.get(ctx.branch_id, BranchRules()).timezone
+        day = slot.start.astimezone(timezone).date()
         for booking in self.bookings:
             s = booking.slot
             if (
@@ -143,10 +145,16 @@ class FakePlannerMixin:
                 or booking.status not in ACTIVE
                 or (s.clinic_id, s.branch_id) not in branches
                 or end(s) <= self.now
-                or s.start.astimezone(rules.timezone).date() != day
+                or (
+                    s.start.astimezone(timezone).date() != day
+                    and s.doctor_id != slot.doctor_id
+                    and not overlaps(slot, s)
+                )
             ):
                 continue
-            other = services[s.service_id]
+            other = services.get(s.service_id)
+            if other is None:
+                continue
             match: Match | None = None
             if query.task_id and self.planner_state.order_ids.get(booking.id) == query.task_id:
                 match = "order"
@@ -170,6 +178,12 @@ class FakePlannerMixin:
                         branch=branch,
                         start=s.start,
                         service=other.name,
+                        doctor=next((d.name for d in self.doctors if d.id == s.doctor_id), ""),
+                        price=str(s.price) if s.price is not None else None,
+                        can_reschedule=s.branch_id == ctx.branch_id
+                        and s.clinic_id == ctx.clinic_id
+                        and s.service_id == slot.service_id
+                        and patient.visit_options(self, ctx, booking).can_reschedule,
                         match=match,
                         overlap=overlap,
                     )

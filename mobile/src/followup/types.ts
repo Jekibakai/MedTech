@@ -39,7 +39,8 @@ export type Language = (ru: string, kk: string) => string;
 export type Source = { visitId?: string; taskId?: string; analysisId?: string; topic: Topic };
 export type Repeat = { caseId: string; sequence: number };
 export type Page =
-  | { name: "plan" | "results" | "messages" | "more" | "profile" | "records" | "angime" | "schedule" | "stage3" | "stage4" | "stage5" | "stage6" }
+  | { name: "plan" | "results" | "messages" | "more" | "profile" | "records" | "angime" | "schedule" | "stage3" | "stage4" | "stage5" }
+  | { name: "stage6"; visitId?: string }
   | { name: "task"; id: string; section?: "barrier" | "result" }
   | { name: "thread"; id: string }
   | { name: "ask"; source: Source }

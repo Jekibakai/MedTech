@@ -12,6 +12,9 @@ from .care_store import Participants
 
 @dataclass
 class VisitRecord:
+    preparation_revision: str | None = None
+    preparation_response: str | None = None
+    questions_version: int = 0
     checked: list[str] = field(default_factory=list)
     survey: vs.Survey | None = None
     questions: list[vs.Question] = field(default_factory=list)
@@ -20,6 +23,7 @@ class VisitRecord:
 
 @dataclass
 class SupportStore:
+    delay_threshold: int = 15
     records: dict[tuple[str, Participants], VisitRecord] = field(default_factory=dict, repr=False)
     events: dict[str, dict[str, datetime]] = field(default_factory=dict)
     commands: dict[tuple[str, str, str], tuple[str, vs.VisitSupport]] = field(
@@ -88,8 +92,10 @@ class SupportStore:
             if b.status == "completed" and "completed" in events:
                 projected = updated = events["completed"]
             elif b.status == "in_progress" and "in_progress" in events:
-                updated = events["in_progress"]
-                projected = max(now, updated + duration)
+                updated = events.get("estimated_at", events["in_progress"])
+                projected = events.get("estimate", updated + duration)
+                if projected < now:
+                    projected = updated = None
             elif projected is not None:
                 projected = max(b.slot.start, projected) + duration
         if projected is None:

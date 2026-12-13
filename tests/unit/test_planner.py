@@ -139,3 +139,9 @@ def test_angime_offers_plan_without_llm(mis):
     assert reply["offers"] == [] and reply["planner"]["plans"]
     (plan,) = reply["planner"]["plans"]
     assert [s["service_id"] for s in plan["steps"]] == ["samal-lab", "samal-ecg"]
+
+
+def test_budget_break_and_deadline(api):
+    assert search(api, QUERY | {"max_total": 8400, "max_break": 15})["plans"]
+    for more in ({"max_total": 8399}, {"max_break": 14}, {"latest_end": "10:40"}):
+        assert not search(api, QUERY | more)["plans"]

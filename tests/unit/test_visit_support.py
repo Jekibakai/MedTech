@@ -70,3 +70,150 @@ def test_only_participants_of_the_visit(api, doctor, mis):
     assert api.get(f"patient/visits/{UPCOMING}/support", headers=doctor).status_code == 403
     mis.grants["dana"]["doctor"]["arai-center"] = ("schedule",)
     assert api.get(f"doctor/visits/{UPCOMING}/support", headers=doctor).status_code == 403
+
+
+def test_deadline_conflict_never_modifies_task(api, mis):
+    task = mis.care.tasks[TASK]
+    before = task.prescription.due_date
+    body = {
+        "action": "explain",
+        "task_id": TASK,
+        "text": "Сдать 25 декабря",
+        "expected_version": task.version,
+    }
+    path = f"patient/visits/{VISIT}/support"
+    send(api, path, body | {"expected_version": 99}, status=409)
+    response = send(api, path, body)
+    assert response["explanations"][0]["deadline_check"] == "different"
+    assert task.prescription.due_date == before and task.marked_at is None
+
+
+def test_due_day_ru_kk():
+    from datetime import date
+
+    from app.domain.visit_support import check_deadline
+
+    due = date(2026, 12, 23)
+    assert check_deadline("до 23 декабря", due) == "matches"
+    assert check_deadline("25 желтоқсанға дейін", due) == "different"
+    assert check_deadline("23.12.2027", due) == "different"
+    assert check_deadline("22 или 23 декабря", due) == "unclear"
+    assert check_deadline("не помню", due) == "unclear"
+
+
+def test_defer_question_and_edit_list(api, doctor):
+    path = f"visits/{UPCOMING}/support"
+    for text in ("Один", "Два"):
+        view = send(api, "patient/" + path, {"action": "ask", "text": text})
+    first, second = view["questions"]
+    cmd = {
+        "action": "organize",
+        "question_id": second["id"],
+        "operation": "primary",
+        "expected_version": view["questions_version"],
+    }
+    view = send(api, "patient/" + path, cmd)
+    assert view["questions"][0]["primary"]
+    send(api, "patient/" + path, cmd, status=409)
+    cmd = {
+        "action": "answer",
+        "question_id": first["id"],
+        "text": "Уточню",
+        "outcome": "later",
+        "hours": 24,
+    }
+    view = send(api, "doctor/" + path, cmd, doctor, token="later")
+    assert send(api, "doctor/" + path, cmd, doctor, token="later") == view
+    assert view["questions"][1]["due_at"] and view["questions"][1]["responsible"] == "dana"
+    assert not view["questions"][1]["answered"]
+
+
+def test_preparation_revision_and_help(api, mis):
+    path = f"patient/visits/{UPCOMING}/support"
+    view = support(api)
+    cmd = {
+        "action": "preparation",
+        "checked": [],
+        "response": "help",
+        "revision": view["preparation_revision"],
+    }
+    assert send(api, path, cmd)["preparation_response"] == "help"
+    mis.support.instructions["arai-center", "arai-therapist"][0].version += 1
+    send(api, path, cmd, status=409)
+    assert support(api)["preparation_response"] is None
+
+
+def test_doctor_estimate_expires_and_releases(mis):
+    from dataclasses import replace
+    from datetime import timedelta
+
+    b = next(v for v in mis.bookings if v.id == UPCOMING)
+    now = b.slot.start - timedelta(minutes=5)
+    prev = replace(
+        b,
+        id="previous",
+        slot=replace(b.slot, start=now - timedelta(minutes=5)),
+        status="in_progress",
+    )
+    store = mis.support
+    store.events[prev.id] = {
+        "in_progress": prev.slot.start,
+        "estimate": b.slot.start + timedelta(minutes=20),
+        "estimated_at": now,
+    }
+    assert store.delay(b, [prev, b], now) == (20, now)
+    assert store.delay(b, [prev, b], now + timedelta(hours=2)) == (None, None)
+    store.events[prev.id]["completed"] = now
+    assert store.delay(b, [replace(prev, status="completed"), b], now) == (0, now)
+
+
+def test_short_form_respects_its_scale(api):
+    path = f"patient/visits/{UPCOMING}/support"
+    short = {"action": "wellness", "form_version": 2, "wellbeing": 5, "activity": 4}
+    survey = send(api, path, short)["survey"]
+    assert survey["maximum"] == 5 and survey["form_version"] == 2
+    send(api, path, short | {"activity": 6}, status=422)
+
+
+def test_voice_explanation_is_only_a_draft_for_the_patient(api, doctor, monkeypatch):
+    from app.api.routes import voice as routes
+    from app.core.config import Settings
+    from app.domain.voice import Segment
+    from app.main import app
+
+    class Whisper:
+        calls = 0
+
+        async def transcribe(self, media_type, data, language):
+            Whisper.calls += 1
+            assert language == "kk"
+            return [Segment(start=0, end=3, text=" Қан тапсыру 25 желтоқсан ")]
+
+    m4a = b"\x00\x00\x00\x18ftypM4A \x00\x00\x00\x00M4A isom" + b"\x00" * 16
+    path = f"patient/visits/{VISIT}/support/transcription"
+
+    def post(query, headers=None, status=200):
+        response = api.post(f"{path}?{query}", content=m4a, headers=headers)
+        assert response.status_code == status, response.text
+        return response.json()
+
+    app.dependency_overrides[routes.voice_transcriber] = Whisper
+    try:
+        # Без разрешения внешней обработки и без согласия пациента — ничего не уходит провайдеру.
+        post("consent=true&language=kk", status=403)
+        monkeypatch.setattr(
+            routes, "get_settings", lambda: Settings(allow_external_medical_ai=True)
+        )
+        post("consent=false&language=kk", status=403)
+        post("consent=true&language=kk", doctor, status=403)
+        assert Whisper.calls == 0
+        assert post("consent=true&language=kk") == "Қан тапсыру 25 желтоқсан"
+    finally:
+        app.dependency_overrides.clear()
+    # Расшифровка не отправлена врачу: пересказов в визите нет до «explain».
+    assert support(api, VISIT)["explanations"] == []
+    app.dependency_overrides[routes.voice_transcriber] = lambda: None
+    try:
+        assert post("consent=true&language=ru", status=503)["error"]["code"] == "ai_unavailable"
+    finally:
+        app.dependency_overrides.clear()

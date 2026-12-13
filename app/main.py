@@ -33,10 +33,14 @@ from app.api.routes import (
 )
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
+from app.domain.angime_inbox import Inbox
 from app.integrations.mydoc.factory import build_client, mode
 from app.integrations.mydoc.fake import FakeMyDocClient
 from app.integrations.mydoc.fake.check_ins import tick
+from app.integrations.notifications import Delivery
+from app.services.angime import seed as angime_seed
 from app.services.auth import Sessions
+from app.services.notifications import Alerts
 from app.web.api import install_web
 
 
@@ -64,11 +68,14 @@ async def lifespan(server: FastAPI):
         yield
         return
     async with asyncio.TaskGroup() as group:
+        server.state.alerts = Alerts(Delivery(get_settings()), server.state.sessions)
+        sender = group.create_task(server.state.alerts.run(client))
         ticker = group.create_task(tick(client))
         try:
             yield
         finally:
             ticker.cancel()
+            sender.cancel()
 
 
 settings = get_settings()
@@ -79,6 +86,9 @@ app = FastAPI(title="MyDoc Gateway", version="0.1.0", docs_url=None, lifespan=li
 install_cors(app, settings)
 app.state.mydoc = build_client(settings)
 app.state.sessions = Sessions()
+app.state.angime = Inbox()
+if isinstance(app.state.mydoc, FakeMyDocClient):
+    angime_seed(app.state.angime)
 install_handlers(app)
 for router in (
     auth.router,

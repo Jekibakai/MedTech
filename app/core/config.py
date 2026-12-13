@@ -100,6 +100,9 @@ class Settings(BaseSettings):
     groq_whisper_model: str = "whisper-large-v3"
 
     # --- WhatsApp через Green API (уведомления MyDoc, этап 5.3) ---
+    push_enabled: bool = False
+    whatsapp_enabled: bool = False
+    expo_access_token: SecretStr | None = None
     green_api_url: str = ""
     green_api_instance_id: str = ""
     green_api_token: SecretStr | None = None

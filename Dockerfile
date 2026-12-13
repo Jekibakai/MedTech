@@ -1,3 +1,11 @@
+FROM node:22-bookworm-slim AS website
+WORKDIR /build/web
+COPY web/package.json web/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY web/index.html web/tsconfig.json ./
+COPY web/src src
+RUN npm run build
+
 FROM python:3.12-slim AS build
 WORKDIR /srv
 COPY pyproject.toml uv.lock ./
@@ -13,6 +21,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PATH="/srv/.venv/bin:$PATH"
 COPY --from=build /srv/.venv .venv
 COPY main.py ./
 COPY app app
+COPY --from=website /build/web/dist web/dist
 COPY docs/api/openapi.yaml docs/api/openapi.yaml
 USER 10001:10001
 EXPOSE 8000

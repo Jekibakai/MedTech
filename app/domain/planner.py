@@ -26,6 +26,8 @@ class PlanQuery(PlannerInput):
     date_from: date
     date_to: date
     morning_only: bool = False
+    max_total: int | None = Field(None, ge=0, le=100000000, strict=True)
+    max_break: int | None = Field(None, ge=0, le=1440, strict=True)
     earliest_start: time | None = None
     latest_end: time | None = None
     preferred_end: time | None = None
@@ -109,6 +111,9 @@ class VisitWarning(BaseModel):
     branch: str
     start: datetime
     service: str
+    doctor: str
+    price: str | None
+    can_reschedule: bool
     match: Match | None
     overlap: bool
 
@@ -314,8 +319,16 @@ def optimize(
                 last = path[-1].slot
                 if end(last) + timedelta(minutes=rules.transfer(last, leg.slot)) > leg.slot.start:
                     continue
+                if q.max_break is not None and leg.slot.start - end(last) > timedelta(
+                    minutes=q.max_break
+                ):
+                    continue
                 groups[seen | {service}].append((*path, leg))
             for seen, paths in groups.items():
+                if q.max_total is not None:
+                    paths = [
+                        p for p in paths if (cost := price(p)) is not None and cost <= q.max_total
+                    ]
                 best = sorted(paths, key=lambda p: rank(q, rules, p))[:3]
                 if seen == selected:
                     results.extend(best)
@@ -324,7 +337,11 @@ def optimize(
                 shortest = sorted(
                     paths, key=lambda p: (-p[0].slot.start.timestamp(), tuple(c.slot.id for c in p))
                 )[:3]
-                prefixes.extend((seen, p) for p in dict.fromkeys(best + shortest))
+                # A longer prefix may be the only affordable one after the last step.
+                if q.max_total is not None:
+                    prefixes.extend((seen, p) for p in paths)
+                else:
+                    prefixes.extend((seen, p) for p in dict.fromkeys(best + shortest))
     return [
         present(q, inventory, path) for path in sorted(results, key=lambda p: rank(q, rules, p))[:3]
     ]

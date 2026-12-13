@@ -1,6 +1,6 @@
 """Голосовые сообщения, согласие на запись приёма и проверяемый черновик протокола."""
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import Response
@@ -12,8 +12,16 @@ from app.core.config import get_settings
 from app.domain import voice as v
 from app.domain.follow_up import Identifier
 from app.integrations.groq.whisper import WhisperTranscriber
+from app.integrations.mydoc.client import AccessDeniedError, MyDocValidationError
 from app.integrations.mydoc.models import RequestContext
-from app.services.voice import Transcriber, VoiceService
+from app.services.voice import (
+    AIUnavailable,
+    EmptyTranscript,
+    ExternalProcessingDenied,
+    Transcriber,
+    VoiceService,
+    read_audio,
+)
 
 router = APIRouter(tags=["Голос"])
 shared = APIRouter(tags=["Голос"])
@@ -153,3 +161,35 @@ for role in ("patient", "doctor"):
     router.include_router(
         shared, prefix=f"/{role}", dependencies=[Depends(require_role(role, "messages"))]
     )
+
+
+@router.post(
+    "/patient/visits/{visit_id}/support/transcription",
+    operation_id="transcribeExplanation",
+    summary="Расшифровать ответ пациента для проверки без отправки врачу",
+    openapi_extra=AUDIO_BODY,
+)
+async def transcribe_explanation(
+    visit_id: str,
+    request: Request,
+    ctx: PatientVisit,
+    client: MyDoc,
+    transcriber: Annotated[Transcriber | None, Depends(voice_transcriber)],
+    consent: bool,
+    language: Literal["ru", "kk"],
+) -> str:
+    if not consent or not get_settings().allow_external_medical_ai:
+        raise ExternalProcessingDenied
+    if "care" not in ctx.features:
+        raise AccessDeniedError
+    await client.visit_support(ctx, visit_id)
+    if transcriber is None:
+        raise AIUnavailable
+    media, data = await read_audio(request.stream(), request.headers.get("content-length"))
+    segments = await transcriber.transcribe(media, data, language)
+    text = " ".join(s.text.strip() for s in segments if s.text.strip())
+    if not text:
+        raise EmptyTranscript
+    if len(text) > 4000:
+        raise MyDocValidationError
+    return text

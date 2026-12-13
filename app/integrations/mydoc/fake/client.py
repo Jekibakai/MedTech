@@ -26,6 +26,7 @@ from app.integrations.mydoc.models import (
     ClinicAccess,
     ContextOverview,
     Doctor,
+    FamilyProfile,
     RequestContext,
     Role,
     RoleAccess,
@@ -76,10 +77,39 @@ class FakeMyDocClient(
                 Booking(f"visit-{slot_id}", slot, patient_id, "confirmed", slot_id)
             )
         patient.seed_history(client)
+        past = next(b.slot for b in client.bookings if b.id == "visit-past-s-arai-1216-1030")
+        child_slot = replace(past, id="past-child", start=past.start.replace(hour=9))
+        client.bookings.append(
+            Booking("child-checkup", child_slot, "amina", "completed", "past-child")
+        )
+        client.patient_files["child-note"] = (
+            "child-checkup",
+            "certificate",
+            "Справка · Амина",
+            "Плановый осмотр завершён. Жоспарлы тексеру аяқталды.",
+        )
         client.care.seed()
         client.support.seed(client.bookings)
         finance.seed(client)
         return client
+
+    @mis_call
+    async def family_profiles(self, ctx: RequestContext) -> list[FamilyProfile]:
+        patient.check_access(self, ctx, "visits")
+        return list(self.representatives.get((ctx.user_id, ctx.clinic_id, ctx.branch_id), ()))
+
+    @mis_call
+    async def family_context(self, ctx: RequestContext, child_id: str) -> RequestContext:
+        profiles = await self.family_profiles(ctx)
+        if not any(p.id == child_id and p.verified for p in profiles):
+            raise AccessDeniedError
+        grants = self.grants.get(child_id, {}).get("patient", {}).get(ctx.branch_id, ())
+        features = tuple(
+            f for f in grants if f in ctx.features and f in {"booking", "visits", "documents"}
+        )
+        if "visits" not in features:
+            raise AccessDeniedError
+        return replace(ctx, user_id=child_id, features=features)
 
     def _account(self, role: Role, phone: str) -> tuple[str, str]:
         account = self.accounts.get(phone)
