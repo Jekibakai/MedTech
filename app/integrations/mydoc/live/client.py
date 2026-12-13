@@ -17,7 +17,7 @@
 Шлюз не хранит медданные: визиты из ``/journal`` копируются в память процесса только чтобы
 переиспользовать проверки прав и правила демо-кабинетов, и перечитываются при каждом запросе.
 Протоколы, сохранённые врачом в приложении, живут в памяти шлюза («не отправлено в MyDoc»):
-метода записи протокола в API нет.
+метода записи протокола в API нет. Так же — согласия, запись приёма и черновик (6.1).
 """
 
 import asyncio
@@ -27,6 +27,7 @@ from dataclasses import dataclass, replace
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 
+from app.domain import voice as v
 from app.domain.identity import Profile
 from app.integrations.mydoc.client import (
     AccessDeniedError,
@@ -1099,6 +1100,59 @@ class LiveMyDocClient(FakeMyDocClient):
     ) -> dict:
         await self._sync_visit(ctx, visit_id)
         return await super().sign_protocol(ctx, visit_id, images, idempotency_key)
+
+    # Запись приёма (6.1): данные в памяти шлюза, как протокол; визит врача перечитываем.
+    async def voice_consent(
+        self,
+        ctx: RequestContext,
+        visit_id: str,
+        cmd: v.Consent | None = None,
+        key: str | None = None,
+    ) -> v.ConsentState:
+        await self._sync_visit(ctx, visit_id)
+        return await super().voice_consent(ctx, visit_id, cmd, key)
+
+    async def voice_upload(
+        self,
+        ctx: RequestContext,
+        target: str,
+        is_case: bool,
+        media_type: str,
+        data: bytes,
+        key: str,
+    ) -> v.AudioReceipt:
+        if not is_case:
+            await self._sync_visit(ctx, target)
+        return await super().voice_upload(ctx, target, is_case, media_type, data, key)
+
+    async def voice_download(
+        self, ctx: RequestContext, target: str, is_case: bool, audio_id: str
+    ) -> tuple[str, bytes]:
+        if not is_case:
+            await self._sync_visit(ctx, target)
+        return await super().voice_download(ctx, target, is_case, audio_id)
+
+    async def voice_draft(self, ctx: RequestContext, visit_id: str) -> v.Draft:
+        await self._sync_visit(ctx, visit_id)
+        return await super().voice_draft(ctx, visit_id)
+
+    async def save_voice_draft(
+        self,
+        ctx: RequestContext,
+        visit_id: str,
+        version: int,
+        key: str,
+        digest: str,
+        draft: v.Draft | None,
+    ) -> v.Draft | None:
+        await self._sync_visit(ctx, visit_id)
+        return await super().save_voice_draft(ctx, visit_id, version, key, digest, draft)
+
+    async def review_voice_draft(
+        self, ctx: RequestContext, visit_id: str, cmd: v.ReviewDraft, key: str
+    ) -> v.Draft:
+        await self._sync_visit(ctx, visit_id)
+        return await super().review_voice_draft(ctx, visit_id, cmd, key)
 
 
 __all__ = ["CLINIC", "InvalidCredentialsError", "LiveAccount", "LiveMyDocClient"]

@@ -15,7 +15,7 @@
 | Сборки | iOS — Expo Go (`npx expo start --tunnel`), Android — APK через EAS (`mobile/eas.json`, профиль `preview`) | не собирались |
 | Хостинг шлюза | Render (`render.yaml`, Docker, Starter) или свой сервер с Compose + Caddy | O-2 — ждёт владельца |
 | Веб-панель Angime | из `Angime-master/frontend` (доп. объём) | Q-08 |
-| Речь → текст | Whisper через **Groq API** | ключ — Q-05 |
+| Речь → текст | Whisper через **Groq API** (`whisper-large-v3`) | ключ `GROQ_API_KEY` в `.env` (Q-05 ✅); вызов только при `ALLOW_EXTERNAL_MEDICAL_AI=true` и согласиях пациента `transcript` + `external` |
 | LLM (черновик протокола, сводки, чат) | провайдер из Angime `ai/providers` (OpenAI-совместимый API) | Q-06 |
 | WhatsApp MyDoc | **Green API** | доступ — Q-04 |
 | WhatsApp Angime | WhatsApp Cloud API (Meta) | исключить дубли с Green API |

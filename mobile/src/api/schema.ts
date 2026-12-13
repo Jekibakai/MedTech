@@ -1471,7 +1471,18 @@ export interface paths {
         /** Текущий черновик с источниками */
         get: operations["get_draft_api_v1_doctor_visits__visit_id__voice_draft_get"];
         put?: never;
-        /** Черновик протокола по расшифровке */
+        /**
+         * Черновик протокола по расшифровке
+         * @description Источник — либо `audio_id` (Whisper через Groq; нужны `ALLOW_EXTERNAL_MEDICAL_AI`
+         *     и согласия пациента `transcript` и `external`), либо готовые отрывки `segments`.
+         *     `use_ai` — ИИ предлагает краткую формулировку поля со ссылками на отрывки;
+         *     непроверяемая формулировка заменяется дословным текстом (`origin: transcript`),
+         *     заключение, назначения и рекомендации — только дословно. `origin: summary` —
+         *     формулировка ИИ, `missing` — данных нет, `conflict` — отрывки противоречат.
+         *     `field_id` — диктовка врача в одно поле (без ИИ, `origin: doctor`).
+         *     Тишина в записи → 422 `empty_transcript`. Повтор с тем же ключом не обрабатывает
+         *     запись заново.
+         */
         post: operations["create_draft_api_v1_doctor_visits__visit_id__voice_draft_post"];
         delete?: never;
         options?: never;
@@ -2115,7 +2126,7 @@ export interface components {
         Error: {
             error: {
                 /** @enum {string} */
-                code: "mydoc_unavailable" | "slot_taken" | "access_denied" | "session_expired" | "invalid_credentials" | "not_found" | "validation_error" | "file_too_large" | "unsupported_file_type" | "http_error";
+                code: "mydoc_unavailable" | "slot_taken" | "access_denied" | "session_expired" | "invalid_credentials" | "not_found" | "validation_error" | "file_too_large" | "unsupported_file_type" | "http_error" | "unsupported_audio" | "external_ai_disabled" | "ai_unavailable" | "empty_transcript";
                 message: string;
                 /** @description При 422 validation_error в протоколе — ID незаполненных обязательных полей шаблона. */
                 missing_fields?: string[];
@@ -2902,7 +2913,7 @@ export interface components {
              * @default missing
              * @enum {string}
              */
-            origin: "missing" | "transcript" | "conflict" | "doctor";
+            origin: "missing" | "transcript" | "summary" | "conflict" | "doctor";
             sources?: components["schemas"]["Segment"][];
         };
         DraftRequest: {
@@ -2917,6 +2928,7 @@ export interface components {
              * @enum {string}
              */
             language: "ru" | "kk";
+            field_id?: string | null;
         };
         ReviewDraft: {
             draft_id: string;

@@ -2,7 +2,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import { usePreventRemove } from 'expo-router/react-navigation';
 import { type ComponentRef, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Alert, StyleSheet, type TextInput, View } from 'react-native';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { Alert, Pressable, StyleSheet, type TextInput, View } from 'react-native';
 
 import { api, unwrap } from '@/api/client';
 import { ApiError } from '@/api/errors';
@@ -12,7 +13,7 @@ import { colors, spacing } from '@/ui/theme';
 
 import { readProtocol, useChart, useDoctor, useDoctorAction, type Visit } from './data';
 import { Download } from './Download';
-import { applyDraft, missingFields, sameContent, type Fields, type Images, type Protocol, type Template } from './model';
+import { applyDraft, applyMarks, clock, missingFields, sameContent, type Fields, type Images, type Mark, type Marks, type Protocol, type Template } from './model';
 import { Recorder } from './Recorder';
 import { Signature } from './Signature';
 import { TrackPrescriptions } from './TrackPrescriptions';
@@ -31,6 +32,10 @@ export function ProtocolEditor({ visit, templates, initial }: Props) {
   const [templateId, setTemplateId] = useState(initial?.content.template_id);
   const [fields, setFields] = useState<Fields>(initial?.content.fields ?? {});
   const [draft, setDraft] = useState(false);
+  const [marks, setMarks] = useState<Marks>({});
+  // The draft may arrive while the doctor keeps typing: compare with the latest text.
+  const latest = useRef(fields);
+  latest.current = fields;
   const [record, setRecord] = useState<{ target?: string }>();
   const [validated, setValidated] = useState(false);
   const [conflict, setConflict] = useState(false);
@@ -89,6 +94,7 @@ export function ProtocolEditor({ visit, templates, initial }: Props) {
       setFields(next.content.fields);
       setValidated(false);
       setDraft(false);
+      setMarks({});
       await queryClient.invalidateQueries({ queryKey: [...d.key, 'chart', visit.patient_id] });
     });
   }
@@ -97,6 +103,7 @@ export function ProtocolEditor({ visit, templates, initial }: Props) {
     setFields({});
     setTemplateId(id);
     setDraft(false);
+    setMarks({});
     setValidated(false);
     action.clear();
   }
@@ -167,8 +174,15 @@ export function ProtocolEditor({ visit, templates, initial }: Props) {
                   onChangeText={value => {
                     action.clear();
                     setFields(old => ({ ...old, [f.id]: value }));
+                    // The doctor's edit replaces the machine origin of the text.
+                    setMarks(old => {
+                      if (!old[f.id]) return old;
+                      const { [f.id]: _, ...rest } = old;
+                      return rest;
+                    });
                   }}
                   style={multiline && styles.multiline} />
+                {marks[f.id] && <Origin mark={marks[f.id]} />}
               </View>
             );
           })}
@@ -183,8 +197,9 @@ export function ProtocolEditor({ visit, templates, initial }: Props) {
           {published && clean && <TrackPrescriptions d={d} visitId={visit_id} fields={saved.content.fields} />}
           {record && <Recorder visitId={visit_id} template={template} target={record.target}
             onClose={() => setRecord(undefined)}
-            onDraft={values => {
+            onDraft={({ values, marks: next }) => {
               action.clear();
+              setMarks(old => applyMarks(template, latest.current, old, next, record.target));
               setFields(old => applyDraft(template, old, values, record.target));
               setDraft(true);
               setRecord(undefined);
@@ -195,6 +210,34 @@ export function ProtocolEditor({ visit, templates, initial }: Props) {
   );
 }
 
+// Where the draft text came from, with timed quotes the doctor can check against the recording.
+function Origin({ mark }: { mark: Mark }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const label = t(`doctor.origin.${mark.origin}`);
+  return (
+    <View style={styles.origin}>
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded: open, disabled: !mark.sources.length }}
+        disabled={!mark.sources.length} onPress={() => setOpen(!open)}
+        style={styles.badge}>
+        <Ionicons aria-hidden name={ICONS[mark.origin]} size={16} color={colors.primary} />
+        <AppText style={styles.badgeText}>{label}</AppText>
+        {!!mark.sources.length && <Ionicons aria-hidden name={open ? 'chevron-up' : 'chevron-down'} size={16} color={colors.textMuted} />}
+      </Pressable>
+      {mark.origin === 'missing' && <AppText muted>{t('doctor.originHint.missing')}</AppText>}
+      {mark.origin === 'conflict' && <AppText muted>{t('doctor.originHint.conflict')}</AppText>}
+      {open && mark.sources.map((s, i) => (
+        <AppText key={i} muted>{clock(s.start)} «{s.text}»</AppText>
+      ))}
+    </View>
+  );
+}
+
+const ICONS = {
+  summary: 'sparkles-outline', transcript: 'chatbox-ellipses-outline', doctor: 'person-outline',
+  missing: 'remove-circle-outline', conflict: 'alert-circle-outline',
+} as const;
+
 const styles = StyleSheet.create({
   service: { color: colors.primary, fontWeight: '500' },
   columns: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
@@ -202,4 +245,7 @@ const styles = StyleSheet.create({
   group: { paddingVertical: spacing.sm, gap: spacing.md },
   field: { gap: spacing.sm },
   multiline: { minHeight: 112, textAlignVertical: 'top' },
+  origin: { gap: spacing.xs },
+  badge: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: spacing.xs, alignSelf: 'flex-start' },
+  badgeText: { color: colors.primary, fontWeight: '500' },
 });

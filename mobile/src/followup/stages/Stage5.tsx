@@ -179,6 +179,7 @@ function FieldCard({ field, value, onChange }: { field: DraftField; value: strin
   const label = {
     missing: t("Нет данных — уточните", "Дерек жоқ — нақтылаңыз"),
     transcript: t("Из расшифровки", "Транскрипциядан"),
+    summary: t("Из записи · ИИ — проверьте", "Жазбадан · ЖИ — тексеріңіз"),
     conflict: t("Противоречие — выберите", "Қайшылық — таңдаңыз"),
     doctor: t("Правка врача", "Дәрігер түзетуі"),
   }[field.origin ?? "missing"];
