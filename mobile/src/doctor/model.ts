@@ -28,16 +28,59 @@ export function sameContent(a: Protocol['content'], b: Protocol['content']) {
     [...Object.keys(a.fields), ...Object.keys(b.fields)].every(id => (a.fields[id] ?? '') === (b.fields[id] ?? ''));
 }
 
-export function parseDraft(data: unknown, template: Template, target?: string): Fields {
-  if (!data || typeof data !== 'object' || !('fields' in data) || !data.fields ||
-      typeof data.fields !== 'object' || Array.isArray(data.fields) ||
-      ('template_id' in data && data.template_id !== template.id)) throw Error('invalid_draft');
-  const entries = Object.entries(data.fields);
-  if (entries.some(([id, value]) => !template.fields.some(f => f.id === id) ||
-      (value !== null && typeof value !== 'string'))) throw Error('invalid_field');
-  const fields: Fields = Object.fromEntries(entries.map(([id, value]) => [id, value ?? '']));
-  if (target && !fields[target]?.trim()) throw Error('empty_dictation');
-  return fields;
+export type Origin = Schema['DraftField']['origin'] & string;
+export type Source = { start: number; end: number; text: string };
+// How each field got its text: shown to the doctor until they edit the field.
+export type Mark = { origin: Origin; sources: Source[] };
+export type Marks = Record<string, Mark>;
+export type Draft = { values: Fields; marks: Marks };
+
+const ORIGINS: readonly string[] = ['missing', 'transcript', 'summary', 'conflict', 'doctor'];
+
+function isSource(s: unknown): s is Source {
+  return !!s && typeof s === 'object' && 'start' in s && 'end' in s && 'text' in s &&
+    typeof s.start === 'number' && typeof s.end === 'number' && typeof s.text === 'string';
+}
+
+// Server Draft: fields[] with value, origin and timed sources. Unknown fields or templates are rejected.
+export function parseDraft(data: unknown, template: Template, target?: string): Draft {
+  if (!data || typeof data !== 'object' || !('fields' in data) || !Array.isArray(data.fields) ||
+      !('template_id' in data) || data.template_id !== template.id) throw Error('invalid_draft');
+  const values: Fields = {};
+  const marks: Marks = {};
+  const list: unknown[] = data.fields;
+  for (const f of list) {
+    if (!f || typeof f !== 'object' || !('id' in f) || typeof f.id !== 'string' ||
+        !template.fields.some(t => t.id === f.id)) throw Error('invalid_field');
+    const value = 'value' in f ? f.value : null;
+    const origin = 'origin' in f ? f.origin : 'missing';
+    const sources = 'sources' in f ? f.sources : [];
+    if ((value !== null && typeof value !== 'string') || typeof origin !== 'string' ||
+        !ORIGINS.includes(origin) || !Array.isArray(sources) || !sources.every(isSource)) {
+      throw Error('invalid_field');
+    }
+    if (target && f.id !== target) continue;
+    values[f.id] = value ?? '';
+    marks[f.id] = { origin: origin as Origin, sources };
+  }
+  if (target && !values[target]?.trim()) throw Error('empty_dictation');
+  return { values, marks };
+}
+
+// Marks follow applyDraft: a field the doctor already wrote keeps its text and its mark.
+export function applyMarks(template: Template, current: Fields, old: Marks, draft: Marks, target?: string): Marks {
+  const next: Marks = { ...old };
+  for (const { id } of template.fields) {
+    const mark = draft[id];
+    if (!mark) continue;
+    if (target ? id === target : !current[id]?.trim()) next[id] = mark;
+  }
+  return next;
+}
+
+export function clock(seconds: number) {
+  const s = Math.max(0, Math.floor(seconds));
+  return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 }
 
 export function isPng(bytes: Uint8Array) {

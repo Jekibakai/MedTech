@@ -1,5 +1,7 @@
 """Разрешения на работу с голосом и черновик с проверяемыми источниками."""
 
+import re
+from collections.abc import Callable, Sequence
 from datetime import datetime
 from typing import Literal, Self
 from uuid import uuid4
@@ -52,11 +54,15 @@ class DraftRequest(Input):
     segments: list[Segment] = Field(default_factory=list, max_length=500)
     use_ai: StrictBool = False
     language: Literal["ru", "kk"] = "ru"
+    # Диктовка в одно поле (итог врача): расшифровка целиком в поле, без ИИ.
+    field_id: Identifier | None = None
 
     @model_validator(mode="after")
     def source(self) -> Self:
         if bool(self.audio_id) == bool(self.segments):
             raise ValueError("Один источник расшифровки")
+        if self.field_id and self.use_ai:
+            raise ValueError("Диктовка в поле не обрабатывается ИИ")
         return self
 
 
@@ -65,7 +71,7 @@ class DraftField(BaseModel):
     label: str
     required: bool
     value: str | None = None
-    origin: Literal["missing", "transcript", "conflict", "doctor"] = "missing"
+    origin: Literal["missing", "transcript", "summary", "conflict", "doctor"] = "missing"
     sources: list[Segment] = Field(default_factory=list)
 
 
@@ -100,14 +106,17 @@ class Assistance(BaseModel):
     recipient: Literal["doctor", "admin"] | None = None
 
 
-class Candidate(Input):
-    field_id: str
-    segment_index: int = Field(ge=0)
-    quote: Text
+class Proposal(Input):
+    """Предложение модели для поля: краткая формулировка и номера отрывков-источников."""
+
+    field_id: str = Field(max_length=160)
+    summary: str = Field(default="", max_length=4000)
+    segment_indexes: list[int] = Field(default_factory=list, max_length=100)
+    conflict: StrictBool = False
 
 
-class Extractions(Input):
-    matches: list[Candidate] = Field(max_length=100)
+class Proposals(Input):
+    fields: list[Proposal] = Field(max_length=100)
 
 
 ALIASES = {
@@ -119,29 +128,97 @@ ALIASES = {
     "recommendations": ("рекомендации", "ұсыныстар"),
     "prescriptions": ("назначения", "тағайындаулар"),
 }
+# Краткую формулировку ИИ принимаем только для описательных полей со слов пациента.
+SUMMARY_FIELDS = frozenset({"complaints", "duration"})
+# Решения врача ИИ не заполняет вовсе: только метка «Заключение: …» или диктовка врача.
+DOCTOR_ONLY = frozenset({"conclusion", "prescriptions", "recommendations", "study"})
+NEGATIONS = frozenset({"не", "нет", "без", "ни", "нельзя", "жоқ", "емес", "отрицает"})
+# Сторона тела: перестановку слов проверкой по словам не поймать — только дословно.
+_SIDE = re.compile(r"\b(?:лев|прав|сол\b|сол[ғд]|оң)", re.IGNORECASE)
+# Служебные слова, которые модель может добавить для связности.
+_GLUE = frozenset(
+    {"и", "а", "с", "со", "в", "во", "на", "по", "до", "у", "к", "о", "за", "от", "из"}
+)
+_WORD = re.compile(r"[^\W\d_]+")
+_LABEL = re.compile(r"\s*([^\W\d_]+(?: [^\W\d_]+)?)\s*[:,—–-]\s*(\S.*)", re.DOTALL)
+
+Grounded = Callable[[str, Sequence[str]], bool]
 
 
-def make_draft(
-    template: dict, segments: list[Segment], audio_id: str | None, matches: list[Candidate]
-) -> Draft:
-    """Модель выбирает только дословные фрагменты. Метки времени берём из источника."""
-    fields = {
+def _common(a: str, b: str) -> int:
+    n = 0
+    for x, y in zip(a, b, strict=False):
+        if x != y:
+            break
+        n += 1
+    return n
+
+
+def _summary_safe(text: str, sources: Sequence[str]) -> bool:
+    """Сводка — перестановка слов своих отрывков без новых слов, чисел, отрицаний и сторон.
+
+    Отрицание, сторона тела или цифры меняют смысл при перестановке слов, поэтому такие
+    поля получают дословный текст. Короткие слова сверяются точно, длинные — по основе.
+    """
+    joined = " ".join(sources)
+    if any(ch.isdigit() for ch in text) or _SIDE.search(text) or _SIDE.search(joined):
+        return False
+    known = _WORD.findall(joined.casefold())
+    words = _WORD.findall(text.casefold())
+    if NEGATIONS.intersection(known) or NEGATIONS.intersection(words):
+        return False
+    for word in words:
+        if len(word) <= 3:
+            if word not in known and word not in _GLUE:
+                return False
+            continue
+        need = min(5, len(word) - 1)
+        if not any(len(k) >= need and _common(word, k) >= need for k in known):
+            return False
+    return True
+
+
+def _blank(template: dict) -> dict[str, DraftField]:
+    return {
         f["id"]: DraftField(id=f["id"], label=f["label"], required=f["required"])
         for f in template["fields"]
     }
+
+
+def _labelled(fields: dict[str, DraftField], segments: list[Segment]) -> dict[str, dict[int, str]]:
+    """Явные метки диктовки «Жалобы: …» по номеру отрывка."""
     quotes: dict[str, dict[int, str]] = {k: {} for k in fields}
-    for item in matches:
-        i = item.segment_index
-        if item.field_id in fields and i < len(segments) and item.quote in segments[i].text:
-            quotes[item.field_id][i] = item.quote
-    # Явные метки из диктовки имеют приоритет перед предположениями модели.
     for i, segment in enumerate(segments):
-        label, sep, quote = segment.text.partition(":")
-        if sep and quote.strip():
+        # Whisper ставит после произнесённой метки двоеточие, запятую или тире.
+        match = _LABEL.match(segment.text)
+        if match:
+            label, quote = match.groups()
             for name, f in fields.items():
-                if label.strip().casefold() in (name, f.label.casefold(), *ALIASES.get(name, ())):
+                if label.casefold() in (name, f.label.casefold(), *ALIASES.get(name, ())):
                     quotes[name][i] = quote.strip()
-    for name, items in quotes.items():
+    return quotes
+
+
+def _verbatim(segments: list[Segment], indexes: list[int]) -> str:
+    return " ".join(segments[i].text for i in indexes)[:4000]
+
+
+def make_draft(
+    template: dict,
+    segments: list[Segment],
+    audio_id: str | None,
+    proposals: list[Proposal],
+    grounded: Grounded,
+) -> Draft:
+    """Черновик по полям шаблона. Значение без проверяемого источника не попадает в поле.
+
+    Сводка модели принимается только для `SUMMARY_FIELDS` и только если `grounded` и
+    `_summary_safe` проходят по её собственным отрывкам; иначе поле получает дословные
+    отрывки. Поля `DOCTOR_ONLY` модель не заполняет. Метки диктовки важнее модели.
+    """
+    fields = _blank(template)
+    labelled = _labelled(fields, segments)
+    for name, items in labelled.items():
         if items:
             f = fields[name]
             f.sources = [segments[i] for i in sorted(items)]
@@ -150,6 +227,41 @@ def make_draft(
             else:
                 f.origin = "transcript"
                 f.value = next(iter(items.values()))
+    for p in proposals:
+        f = fields.get(p.field_id)
+        if f is None or f.origin != "missing" or p.field_id in DOCTOR_ONLY:
+            continue
+        indexes = sorted(set(p.segment_indexes))
+        if not indexes or indexes[0] < 0 or indexes[-1] >= len(segments):
+            continue
+        f.sources = [segments[i] for i in indexes]
+        if p.conflict:
+            f.origin = "conflict"
+            continue
+        texts = [segments[i].text for i in indexes]
+        summary = p.summary.strip()
+        if (
+            p.field_id in SUMMARY_FIELDS
+            and summary
+            and grounded(summary, texts)
+            and _summary_safe(summary, texts)
+        ):
+            f.origin, f.value = "summary", summary
+        else:
+            f.origin, f.value = "transcript", _verbatim(segments, indexes)
+    return Draft(
+        id=str(uuid4()), template_id=template["id"], audio_id=audio_id, fields=list(fields.values())
+    )
+
+
+def make_dictation(
+    template: dict, segments: list[Segment], audio_id: str | None, field_id: str
+) -> Draft:
+    """Диктовка врача в одно поле: его слова целиком, без модели."""
+    fields = _blank(template)
+    f = fields[field_id]
+    f.origin, f.sources = "doctor", list(segments)
+    f.value = _verbatim(segments, list(range(len(segments))))
     return Draft(
         id=str(uuid4()), template_id=template["id"], audio_id=audio_id, fields=list(fields.values())
     )

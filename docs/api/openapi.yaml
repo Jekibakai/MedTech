@@ -2398,6 +2398,16 @@ paths:
     post:
       tags: [Голос]
       summary: Черновик протокола по расшифровке
+      description: |
+        Источник — либо `audio_id` (Whisper через Groq; нужны `ALLOW_EXTERNAL_MEDICAL_AI`
+        и согласия пациента `transcript` и `external`), либо готовые отрывки `segments`.
+        `use_ai` — ИИ предлагает краткую формулировку поля со ссылками на отрывки;
+        непроверяемая формулировка заменяется дословным текстом (`origin: transcript`),
+        заключение, назначения и рекомендации — только дословно. `origin: summary` —
+        формулировка ИИ, `missing` — данных нет, `conflict` — отрывки противоречат.
+        `field_id` — диктовка врача в одно поле (без ИИ, `origin: doctor`).
+        Тишина в записи → 422 `empty_transcript`. Повтор с тем же ключом не обрабатывает
+        запись заново.
       operationId: create_draft_api_v1_doctor_visits__visit_id__voice_draft_post
       security:
       - HTTPBearer: []
@@ -3718,7 +3728,8 @@ components:
             code:
               type: string
               enum: [mydoc_unavailable, slot_taken, access_denied, session_expired, invalid_credentials, not_found, validation_error,
-                file_too_large, unsupported_file_type, http_error]
+                file_too_large, unsupported_file_type, http_error, unsupported_audio, external_ai_disabled, ai_unavailable,
+                empty_transcript]
             message: {type: string}
             missing_fields:
               type: array
@@ -5140,7 +5151,7 @@ components:
           - {type: 'null'}
         origin:
           type: string
-          enum: [missing, transcript, conflict, doctor]
+          enum: [missing, transcript, summary, conflict, doctor]
           default: missing
         sources:
           items: {$ref: '#/components/schemas/Segment'}
@@ -5163,6 +5174,10 @@ components:
           type: string
           enum: [ru, kk]
           default: ru
+        field_id:
+          anyOf:
+          - {type: string, maxLength: 160, minLength: 1, pattern: ^\S+$}
+          - {type: 'null'}
       additionalProperties: false
       type: object
     ReviewDraft:

@@ -1,4 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { useQuery } from '@tanstack/react-query';
 import {
   RecordingPresets, requestRecordingPermissionsAsync, setAudioModeAsync,
   useAudioRecorder,
@@ -12,16 +13,29 @@ import { AppState, Modal, Pressable, StyleSheet, View } from 'react-native';
 import { AppText, Button, Card, Notice, Screen } from '@/ui/components';
 import { colors, radius, spacing } from '@/ui/theme';
 
-import { canUpload, uploadAudio } from './audio';
+import { ApiError } from '@/api/errors';
+
+import { canTranscribe, readConsent, requestDraft, type Step } from './audio';
 import { useDoctor } from './data';
-import type { Fields, Template } from './model';
+import type { Draft, Template } from './model';
 
 type Props = {
   visitId: string; template: Template; target?: string;
-  onClose: () => void; onDraft: (values: Fields) => void;
+  onClose: () => void; onDraft: (draft: Draft) => void;
 };
 type Phase = 'idle' | 'recording' | 'paused' | 'finished';
-const options = { ...RecordingPresets.HIGH_QUALITY, isMeteringEnabled: true };
+// Speech only: mono 16 kHz AAC ~48 kbit/s keeps a 20-minute visit under the 10 MiB limit.
+const options = {
+  ...RecordingPresets.HIGH_QUALITY, sampleRate: 16000, numberOfChannels: 1, bitRate: 48000,
+  isMeteringEnabled: true,
+};
+const KNOWN = ['empty_transcript', 'external_ai_disabled', 'ai_unavailable', 'file_too_large', 'access_denied'] as const;
+type Known = (typeof KNOWN)[number];
+
+function failure(e: unknown): `doctor.voiceError.${Known}` | 'doctor.uploadFailed' {
+  const code = e instanceof ApiError ? KNOWN.find(k => k === e.code) : undefined;
+  return code ? `doctor.voiceError.${code}` : 'doctor.uploadFailed';
+}
 
 function discard(uri: string | null) {
   if (!uri) return;
@@ -37,7 +51,14 @@ function timer(ms: number) {
 export function Recorder({ visitId, template, target, onClose, onDraft }: Props) {
   const { t } = useTranslation();
   const d = useDoctor();
-  const [consent, setConsent] = useState(false);
+  const consentQuery = useQuery({
+    queryKey: [...d.key, 'voice-consent', visitId],
+    queryFn: () => readConsent(d, visitId),
+    // The patient may revoke consent at any moment: never start from a cached answer.
+    staleTime: 0, refetchOnMount: 'always',
+  });
+  const consent = !!consentQuery.data && canTranscribe(consentQuery.data);
+  const [step, setStep] = useState<Step>();
   const [phase, setPhase] = useState<Phase>('idle');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -102,6 +123,8 @@ export function Recorder({ visitId, template, target, onClose, onDraft }: Props)
     setError('');
     setBusy(true);
     try {
+      const fresh = await consentQuery.refetch();
+      if (!fresh.data || !canTranscribe(fresh.data)) return;
       const permission = await requestRecordingPermissionsAsync();
       if (!permission.granted) return setError(t('doctor.permission'));
       if (!mounted.current) return;
@@ -151,17 +174,21 @@ export function Recorder({ visitId, template, target, onClose, onDraft }: Props)
         await setAudioModeAsync({ allowsRecording: false });
       }
       if (!uri.current || !new File(uri.current).size) throw Error('missing_audio');
-      if (!mounted.current || !canUpload) return;
+      if (!mounted.current) return;
       uploading = true;
       controller.current = new AbortController();
-      const fields = await uploadAudio(d, {
-        visitId, template, target, consent, uri: uri.current, key, signal: controller.current.signal,
+      const draft = await requestDraft(d, {
+        visitId, template, target, uri: uri.current, key, signal: controller.current.signal,
+        onStep: setStep,
       });
-      if (mounted.current) onDraft(fields);
-    } catch {
-      setError(t(uploading ? 'doctor.uploadFailed' : 'doctor.audioFailed'));
+      if (mounted.current) onDraft(draft);
+    } catch (e) {
+      if (mounted.current) setError(t(uploading ? failure(e) : 'doctor.audioFailed'));
     } finally {
-      setBusy(false);
+      if (mounted.current) {
+        setBusy(false);
+        setStep(undefined);
+      }
     }
   }
 
@@ -176,14 +203,28 @@ export function Recorder({ visitId, template, target, onClose, onDraft }: Props)
       <Screen>
         <AppText variant="title">{t(target ? 'doctor.dictate' : 'doctor.record')}</AppText>
         <AppText muted>{template.name}</AppText>
-        <Notice text={t(canUpload ? 'doctor.processing' : 'doctor.noUpload')} />
+        <Notice text={t('doctor.processing')} />
         <Card glow>
-          <Pressable accessibilityRole="checkbox" aria-checked={consent} accessibilityState={{ checked: consent, disabled: busy || phase !== 'idle' }}
-            disabled={busy || phase !== 'idle'} onPress={() => setConsent(!consent)}
-            style={styles.consent}>
-            <Ionicons aria-hidden name={consent ? 'checkbox' : 'square-outline'} size={26} color={colors.primary} />
-            <AppText style={{ flex: 1 }}>{t('doctor.consent')}</AppText>
-          </Pressable>
+          <View style={styles.consent}>
+            <AppText variant="subtitle" accessibilityRole="header">{t('doctor.consentTitle')}</AppText>
+            {consentQuery.data ? (
+              <>
+                {(['recording', 'external'] as const).map(name => {
+                  const ok = name === 'recording' ? consentQuery.data.recording : canTranscribe(consentQuery.data);
+                  return (
+                    <View key={name} style={styles.consentRow}>
+                      <Ionicons aria-hidden name={ok ? 'checkmark-circle' : 'close-circle'} size={22}
+                        color={ok ? colors.primary : colors.textMuted} />
+                      <AppText style={{ flex: 1 }}>{t(`doctor.consent_${name}`)}: {t(ok ? 'doctor.allowed' : 'doctor.notAllowed')}</AppText>
+                    </View>
+                  );
+                })}
+                {!consent && <Notice tone="error" text={t('doctor.noConsent')} />}
+              </>
+            ) : consentQuery.isError ? <Notice tone="error" text={t('doctor.consentFailed')} /> : null}
+            {phase === 'idle' && <Button variant="secondary" title={t('doctor.refreshConsent')}
+              loading={consentQuery.isFetching} onPress={() => void consentQuery.refetch()} />}
+          </View>
           <View style={styles.meter}>
             <AppText variant="title" style={styles.timer}>
               {timer(duration)}
@@ -208,7 +249,16 @@ export function Recorder({ visitId, template, target, onClose, onDraft }: Props)
               <Button icon="stop" title={t('doctor.finish')} loading={busy} onPress={finish} />
             </>
           )}
-          {finished && canUpload && <Button title={t('common.retry')} loading={busy} onPress={finish} />}
+          {step && (
+            <View accessibilityLiveRegion="polite" style={styles.steps}>
+              {(['upload', 'draft'] as const).map((name, i) => (
+                <AppText key={name} muted={step !== name}>
+                  {i + 1}. {t(`doctor.step_${name}`)}{step === name ? '…' : step === 'draft' && i === 0 ? ` — ${t('doctor.stepDone')}` : ''}
+                </AppText>
+              ))}
+            </View>
+          )}
+          {finished && !busy && <Button title={t('common.retry')} onPress={finish} />}
           {!!error && <Notice tone="error" text={error} />}
           <Button variant="secondary" title={t(phase === 'idle' ? 'common.back' : 'doctor.deleteAudio')}
             disabled={busy && !finished} onPress={close} />
@@ -220,9 +270,11 @@ export function Recorder({ visitId, template, target, onClose, onDraft }: Props)
 
 const styles = StyleSheet.create({
   consent: {
-    minHeight: 48, flexDirection: 'row', gap: spacing.sm, alignItems: 'center',
-    paddingBottom: spacing.sm, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border,
+    gap: spacing.sm, paddingBottom: spacing.sm,
+    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border,
   },
+  consentRow: { minHeight: 32, flexDirection: 'row', gap: spacing.sm, alignItems: 'center' },
+  steps: { gap: spacing.xs },
   meter: { alignItems: 'center', gap: spacing.md, paddingVertical: spacing.lg },
   timer: { fontSize: 52, lineHeight: 62, letterSpacing: -2, fontWeight: '500', fontVariant: ['tabular-nums'] },
   wave: {

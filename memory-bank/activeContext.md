@@ -113,9 +113,13 @@ A4 · 2026-12-12. Ветка `a/clinics`. Сверка шагов 1–5 на о�
 - Риск: HTTP на IP ноутбука в iOS dev-сборке может упереться в ATS. Если так, нужен HTTPS-туннель для шлюза.
 
 ## Поток C — ИИ и Angime
-- 2026-12-13 · C1 (7.2) заархивирован — `archive/archive-C1-7.2-chat-booking.md`, ветка `c/7.2-chat-booking` не закоммичена. Открыт шаг 4: чат на живом MyDoc ждёт `MYDOC_API_KEY`/`MYDOC_BASE_URL`/`MYDOC_ACCOUNTS` в `.env`.
+- 2026-12-13 · C1 (7.2) заархивирован — `archive/archive-C1-7.2-chat-booking.md`, влит в `main` (PR #7). Открыт шаг 4: чат на живом MyDoc. Настройки MyDoc в `.env` заданы владельцем 2026-12-13; подтверждение записи на живом MyDoc — только с его разрешения.
 - Другим потокам: **A** — правки в `live/client.py` (O-8): функция `chat` у пациентов MD, поиск окон по словам и без клиники, цена слота своего филиала, сбой MD не ломает демо-поиск; отложенные замечания — `tasks.md` → C1. **B** — контракт не менялся; вариант без цены приходит только текстом в `reply`, в `offers` его нет. **Все** — `tests/conftest.py` обнуляет ключи из `.env`; на этой машине `py -3.12 -m uv run pytest`.
-- Следующий фокус C: шаг 4 по готовности настроек MyDoc, затем C2 (6.1 Whisper через Groq).
+- 2026-12-13 · C2 (6.1) заархивирован — `archive/archive-C2-6.1-voice-protocol.md`, ветка `c/6.1-voice-protocol` не закоммичена. Другим потокам:
+  - **A** — ревью контракта (`DraftRequest.field_id`, `origin: summary`, коды голоса в `Error.code`) и `live/client.py` (`voice_*` перечитывают визит md);
+  - **B** — правлены `mobile/src/doctor/{audio.ts,Recorder.tsx,ProtocolEditor.tsx,model.ts}`, i18n, `followup/stages/Stage5.tsx`; `EXPO_PUBLIC_DOCTOR_DRAFT_PATH` удалена;
+  - **демо** — пациент даёт согласие в сопровождении («Согласие»), шлюз с `ALLOW_EXTERNAL_MEDICAL_AI=true`; без телефона: `PYTHONPATH=. uv run python scripts/live_voice_demo.py <wav>`.
+- Следующий фокус C: проверка 6.1 на телефонах; шаг 4 C1 (чат на живом MyDoc — настройки MyDoc уже в `.env`); дальше 6.3/6.6 или 7.3 по `tasks.md`.
 
 ## Состояние проекта при инициализации Memory Bank
 - ТЗ «MyDoc-Angime-v31.docx» разобрано → `reference/tz-mydoc-angime-v31.md`; этапы и задачи — `tasks.md`.

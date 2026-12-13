@@ -406,3 +406,34 @@ async def test_md_outage_keeps_demo_slots_in_search_without_clinic(mis, monkeypa
         await mis.free_slots(
             query="узи", day_from=date(2026, 12, 16), day_to=date(2026, 12, 16), clinic_id="md"
         )
+
+
+def test_voice_draft_on_md_visit_stays_in_gateway(mis, server):
+    """6.1 для клиники md: голос и черновик — в памяти шлюза, как протокол (O-4), без 503."""
+    wav = b"RIFF\x24\x00\x00\x00WAVEfmt " + b"\x00" * 28
+    with TestClient(app, base_url="http://testserver/api/v1/") as client:
+        login(client, "patient", PATIENT)
+        client.headers.update(MD)
+        visit = client.post(
+            "patient/bookings/confirm", json={"slot_id": first_slot(client)["id"]},
+            headers={"Idempotency-Key": "live-voice"},
+        ).json()["id"]  # fmt: skip
+        consent = {"recording": True, "store_audio": True, "transcript": True, "external": False}
+        given = client.post(f"patient/visits/{visit}/voice/consent", json=consent,
+                            headers={"Idempotency-Key": "c-1"})  # fmt: skip
+        assert given.status_code == 200, given.text
+        # Шлюз перезапущен: визита нет в памяти, врач первым открывает запись приёма.
+        mis.bookings[:] = [b for b in mis.bookings if b.id != visit]
+        login(client, "doctor", DOCTOR)
+        client.headers.update({**MD, "X-Role": "doctor"})
+        state = client.get(f"doctor/visits/{visit}/voice/consent")
+        assert state.status_code == 200 and state.json()["recording"] is True
+        audio = client.post(f"doctor/visits/{visit}/voice", content=wav,
+                            headers={"Idempotency-Key": "a-1"})  # fmt: skip
+        assert audio.status_code == 200, audio.text
+        segments = [{"start": 1, "end": 4, "text": "Жалобы: кашель"}]
+        draft = client.post(f"doctor/visits/{visit}/voice/draft", json={"segments": segments},
+                            headers={"Idempotency-Key": "d-1"})  # fmt: skip
+        assert draft.status_code == 200, draft.text
+        (complaints,) = [f for f in draft.json()["fields"] if f["id"] == "complaints"]
+        assert complaints["value"] == "кашель"
