@@ -18,13 +18,16 @@ export function intakeKey(p: Scope, visitId: string) {
   return ['patient', p.scope, 'intake', visitId];
 }
 
+export function fetchIntake(p: Scope, visitId: string): Promise<Intake> {
+  return unwrap(api.GET('/api/v1/patient/visits/{visit_id}/intake', {
+    params: { header: p.headers, path: { visit_id: visitId } },
+  }));
+}
+
 export function useIntake(p: Scope, visitId: string) {
   return useQuery({
     queryKey: intakeKey(p, visitId),
-    queryFn: () =>
-      unwrap(api.GET('/api/v1/patient/visits/{visit_id}/intake', {
-        params: { header: p.headers, path: { visit_id: visitId } },
-      })),
+    queryFn: () => fetchIntake(p, visitId),
     // Форма строится один раз из ответа; фоновое обновление не должно сбивать ввод.
     staleTime: Infinity,
     refetchOnWindowFocus: false,

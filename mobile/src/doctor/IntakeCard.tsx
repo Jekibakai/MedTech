@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { api, unwrap } from '@/api/client';
+import { ApiError } from '@/api/errors';
 import { formatDateTime } from '@/domain/format';
 import { answerOf, summarySections, type Intake, type Section } from '@/patient/intakeForm';
 import { AppText, Button, Card, Notice } from '@/ui/components';
@@ -21,6 +22,8 @@ function useDoctorIntake(d: Doctor, visitId: string) {
     queryFn: () => unwrap(api.GET('/api/v1/doctor/visits/{visit_id}/intake', {
       params: { header: d.header, path: { visit_id: visitId } },
     })),
+    // Как у пациента: 4xx (нет прав, нет анкеты) не повторяем.
+    retry: (count, error) => !(error instanceof ApiError && error.status < 500) && count < 2,
   });
 }
 

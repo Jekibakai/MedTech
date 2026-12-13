@@ -10,7 +10,7 @@ import { ApiError } from '@/api/errors';
 import { formatDateTime } from '@/domain/format';
 import { isUpcoming, usePatient, useVisit, type PatientScope, type Visit } from '@/patient/data';
 import {
-  intakeKey, isFinalUploadError, pickFiles, submitIntake, uploadFile, useIntake, type PickedFile,
+  fetchIntake, intakeKey, isFinalUploadError, pickFiles, submitIntake, uploadFile, useIntake, type PickedFile,
 } from '@/patient/intakeApi';
 import {
   canSubmit, formFrom, MAX_FILES, toInput, type Intake, type IntakeFile, type IntakeForm,
@@ -90,7 +90,11 @@ function Form({ visit, intake, patient }: { visit: Visit; intake: Intake; patien
   const picked = useRef(new Map<string, PickedFile>());
   // Ответ загрузки после ухода с экрана не пишем в состояние.
   const mounted = useRef(true);
-  useEffect(() => () => { mounted.current = false; }, []);
+  // true в теле эффекта: StrictMode в dev снимает и ставит эффект повторно.
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
 
   function edit(patch: Partial<IntakeForm>) {
     setForm((current) => ({ ...current, ...patch }));
@@ -159,11 +163,16 @@ function Form({ visit, intake, patient }: { visit: Visit; intake: Intake; patien
       if (!isUncertain(caught)) key.current = randomUUID();
       if (caught instanceof ApiError && caught.status === 409) {
         // Есть более новая отправка: черновик остаётся, база версии — свежая из МИС.
-        await queryClient.invalidateQueries({ queryKey: intakeKey(patient, visit.id) });
-        const latest = queryClient.getQueryData<Intake>(intakeKey(patient, visit.id));
-        if (latest && latest.version !== sent.version) {
-          setSent(latest);
-          setChanged(true);
+        // Запрос мимо наблюдаемого кеша: его ошибка не должна снять форму с черновиком.
+        try {
+          const latest = await fetchIntake(patient, visit.id);
+          queryClient.setQueryData(intakeKey(patient, visit.id), latest);
+          if (latest.version !== sent.version) {
+            setSent(latest);
+            setChanged(true);
+          }
+        } catch {
+          // Свежую версию не получили — на экране остаётся ошибка 409, повтор снова спросит МИС.
         }
       }
     } finally {
@@ -197,7 +206,7 @@ function Form({ visit, intake, patient }: { visit: Visit; intake: Intake; patien
         {error !== null && (
           <Notice tone="error" text={
             isUncertain(error) ? t('extra.intakeRetry')
-              : error instanceof ApiError && error.status === 409 ? t('extra.intakeChanged')
+              : error instanceof ApiError && error.status === 409 && changed ? t('extra.intakeChanged')
                 : errorText(error, t)
           } />
         )}
