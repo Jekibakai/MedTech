@@ -3,6 +3,7 @@ import { View } from "react-native";
 import { useAction, useApp, useLoad } from "./context";
 import { date, money, taskLabel, when } from "./format";
 import { Attachments, DocButton } from "./Records";
+import { DoctorCheckIn } from "./CheckIn";
 import type { components } from "./api/schema";
 import type { Barrier, Document, Language, Receipt, Task } from "./types";
 import { Badge, Button, Card, Choice, ErrorLine, Field, Group, Heading, Hint, Label, ListLink, Row, Small, State, Title, colors } from "./ui";
@@ -51,7 +52,13 @@ function TaskRow({ task, doctor = false, section }: { task: Task; doctor?: boole
     taskLabel(task, t),
   ];
   if (task.status === "pending_review" && review) parts.push(t("подано ", "жіберілді ") + date(review.submitted_at));
-  if (doctor && task.case_ids.length) parts.push(t("есть обращение", "өтініш бар"));
+  const item = task.check_in;
+  if (doctor && item?.booking_at) parts.push(
+    (item.booking_status === "cancelled" ? t("Запись отменена", "Жазылу тоқтатылды") : t("Запись", "Жазылу")) + " " + when(item.booking_at)
+  );
+  if (doctor && item?.question) parts.push(item.question);
+  else if (doctor && item && !item.cancelled) parts.push("Angime · " + when(item.scheduled_at));
+  else if (doctor && task.case_ids.length) parts.push(t("есть обращение", "өтініш бар"));
   return <ListLink icon={task.status === "completed" ? "check-circle" : task.days_left < 0 && task.status !== "pending_review" ? "alert-circle" : "check-square"}
     label={doctor ? task.patient_name : task.prescription} sub={parts.join(" · ")} onPress={() => go({ name: "task", id: task.id, section })} />;
 }
@@ -180,8 +187,8 @@ function History({ task, doctor }: { task: Task; doctor: boolean }) {
       <Heading>{t("Результаты", "Нәтижелер")}</Heading>
       {[...task.reviews].reverse().map(r => <ReviewCard key={r.id} review={r} task={task} doctor={doctor} />)}
     </>}
-    {task.case_ids.length > 0 && <Card>
-      {task.case_ids.map((c, i) => <ListLink key={c} icon="message-circle" label={t("Диалог с ", "Диалог: ") + (doctor ? task.patient_name : task.doctor_name)}
+    {task.case_ids.some(c => c !== task.check_in?.case_id) && <Card>
+      {task.case_ids.filter(c => c !== task.check_in?.case_id).map((c, i) => <ListLink key={c} icon="message-circle" label={t("Диалог с ", "Диалог: ") + (doctor ? task.patient_name : task.doctor_name)}
         sub={task.case_ids.length > 1 ? `#${i + 1}` : undefined} onPress={() => go({ name: "thread", id: c })} />)}
     </Card>}
   </>;
@@ -346,6 +353,7 @@ function DoctorTask({ task }: { task: Task }) {
     refresh();
   });
   return <>
+    {features.includes("messages") && <DoctorCheckIn task={task} />}
     {features.includes("chart") && <Button tone="secondary" icon="user" label={t("Карта пациента", "Пациент картасы")}
       onPress={() => go({ name: "chart", patientId: task.patient_id, visitId: task.visit_id })} />}
     {saved && <Card><Badge tone={saved.task_status === "completed" ? "green" : "amber"}>

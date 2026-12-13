@@ -95,3 +95,22 @@ test("profile patch uses PATCH with a JSON body and no idempotency key", async (
   assert.equal(new Headers(seen[0].headers).get("Idempotency-Key"), null);
   assert.deepEqual(JSON.parse(String(seen[0].body)), { expected_version: 1, language: "kk" });
 });
+
+test("Angime schedule and private response recover through role-scoped operation status", async () => {
+  for (const [role, path] of [
+    ["doctor", "/doctor/tasks/t-1/check-in"],
+    ["patient", "/patient/cases/c-1/check-in"],
+  ] as const) {
+    const calls: Call[] = [];
+    const client = new Client(async (target, init = {}) => {
+      calls.push({path: target, key: new Headers(init.headers).get("Idempotency-Key")});
+      if (calls.length === 1) lost();
+      return ok({ task_id: "t-1" })();
+    }, role, () => "retry");
+    await client.post(path, { text: "Контроль" });
+    assert.deepEqual(calls, [
+      { path, key: "retry" },
+      { path: "/" + role + "/operations/status", key: "retry" },
+    ]);
+  }
+});

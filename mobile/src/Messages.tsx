@@ -1,9 +1,11 @@
+import { Opinions } from "./Opinions";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import { ApiError } from "./api";
 import { feedback, useAction, useApp, useLoad } from "./context";
 import { caseLabel, date, money, topicName, when } from "./format";
 import { Attachments, DocButton } from "./Records";
+import { CheckInActions, ReplyToAngime } from "./CheckIn";
 import { VoiceNote, VoiceRecorder } from "./stages/Stage5";
 import type { components } from "./api/schema";
 import type { Appointment, Case, Contact, Document, Language, Message, Receipt, Source, Task, Topic, Visit } from "./types";
@@ -35,6 +37,7 @@ export function Messages() {
   ];
   return <>
     <Title>{t("Сообщения", "Хабарлар")}</Title>
+    {enabled && <Button tone="secondary" icon="users" label={t("Второе мнение", "Екінші пікір")} onPress={() => go({ name: "opinions" })} />}
     {!enabled ? <State empty={t("Сообщения недоступны в этом филиале.", "Бұл филиалда хабарлар қолжетімсіз.")} /> : <>
       {!doctor && <Button icon="edit" label={t("Новое обращение к врачу", "Дәрігерге жаңа өтініш")} onPress={() => go({ name: "ask", source: { topic: "recommendation" } })} />}
       <Group>{filters.map(f => <Choice key={f.key ?? "all"} label={f.label} active={status === f.key} onPress={() => setStatus(f.key)} />)}</Group>
@@ -44,7 +47,7 @@ export function Messages() {
           const sub = [topicName(c.topic, t), caseLabel(c.status, t), when(c.last_message_at)];
           if (c.expected_reply_at && c.status !== "resolved" && c.status !== "waiting_patient") sub.push(t("ответ ожидается до ", "жауап күтіледі ") + when(c.expected_reply_at));
           return <ListLink key={c.id} icon={c.unread ? "message-square" : "message-circle"} accent={c.unread > 0}
-            label={(doctor ? c.patient_name : c.doctor_name) + (c.unread ? ` · ${t("новых", "жаңа")}: ${c.unread}` : "")}
+            label={(c.check_in ? "Angime · " : "") + (doctor ? c.patient_name : c.doctor_name) + (c.unread ? ` · ${t("новых", "жаңа")}: ${c.unread}` : "")}
             sub={sub.join(" · ")} onPress={() => go({ name: "thread", id: c.id })} />;
         })}</Card>}
       <Hint>{t(EMERGENCY_RU + " При ухудшении самочувствия звоните 103.", "Чат шұғыл көмекке арналмаған. Жағдайыңыз нашарласа, 103 нөміріне қоңырау шалыңыз.")}</Hint>
@@ -170,16 +173,22 @@ export function Thread({ id: caseId }: { id: string }) {
       {c.expected_reply_at && c.status !== "resolved" && <Small>{t("Ответ ожидается до", "Жауап күтіледі")} {when(c.expected_reply_at)}</Small>}
       <Group>
         {c.task_id && features.includes("care") && <Button tone="secondary" icon="check-square" label={t("Назначение", "Тағайындау")} onPress={() => go({ name: "task", id: c.task_id! })} />}
+        {doctor && c.can_open_chart && c.status !== "resolved" && <Button tone="secondary" icon="users" label={t("Второе мнение", "Екінші пікір")} onPress={() => go({ name: "consult", patientId: c.patient_id, visitId: c.visit_id, caseId })} />}
         {doctor && c.can_open_chart && <Button tone="secondary" icon="user" label={t("Карта", "Карта")} onPress={() => go({ name: "chart", patientId: c.patient_id, visitId: c.visit_id })} />}
         {!doctor && features.includes("history") && <Button tone="quiet" icon="file-text" label={t("Итоги визита", "Қабылдау қорытындысы")} onPress={() => go({ name: "history", visitId: c.visit_id })} />}
       </Group>
     </Card>
+    <Opinions caseId={caseId} />
     {!ready ? <State /> : !items.length && !error ? <State empty={t("Сообщений пока нет.", "Хабарлар әзірге жоқ.")} /> : null}
-    {items.map(m => <Bubble key={m.sequence} m={m} c={c} />)}
+    {items.map(m => <React.Fragment key={m.sequence}>
+      <Bubble m={m} c={c} />
+      {m.event === "check_in" && <CheckInActions c={c} message={m} />}
+    </React.Fragment>)}
     {error ? <ErrorLine text={error} /> : null}
     {more && <Button tone="secondary" label={t("Показать следующие сообщения", "Келесі хабарларды көрсету")} onPress={loadMore} />}
     {doctor && <DoctorAssist c={c} onDraft={text => setDraft(old => ({ text, n: (old?.n ?? 0) + 1 }))} />}
-    <Composer c={c} draft={draft} />
+    {!doctor && c.can_reply && c.check_in && !c.check_in.reply && c.version === 1 && c.prescription_current
+      ? <ReplyToAngime c={c} /> : <Composer c={c} draft={draft} />}
     {!doctor && <RecipientHint c={c} items={items} />}
     {doctor && c.status !== "resolved" && <DoctorActions c={c} />}
     {!doctor && <Small>{t(EMERGENCY_RU, "Чат шұғыл көмекке арналмаған.")}</Small>}
@@ -189,7 +198,7 @@ export function Thread({ id: caseId }: { id: string }) {
 function Bubble({ m, c }: { m: Message; c: Case }) {
   const { t, role } = useApp();
   const own = m.author === role;
-  const author = own ? t("Вы", "Сіз") : m.author === "doctor" ? c.doctor_name : c.patient_name;
+  const author = own ? t("Вы", "Сіз") : m.author === "angime" ? "Angime" : m.author === "doctor" ? c.doctor_name : c.patient_name;
   const label = eventLabel(m, t);
   const { kk } = useApp();
   const assist = useAssist(c.id);
@@ -247,7 +256,8 @@ type Outbox = { body: Body; state: "sending" | "unknown" | "failed"; error?: str
 function Composer({ c, draft }: { c: Case; draft?: { text: string; n: number } }) {
   const { t, role, post, refresh } = useApp();
   const doctor = role === "doctor";
-  const [text, setText] = useState("");
+  const question = !doctor && !!c.check_in?.reply && !c.check_in.question;
+  const [text, setText] = useState(!doctor ? c.check_in?.draft ?? "" : "");
   // A draft only fills the field: the doctor edits and sends it manually.
   useEffect(() => { if (draft?.text) setText(draft.text) }, [draft]);
   const [docs, setDocs] = useState<Document[]>([]);
@@ -279,6 +289,10 @@ function Composer({ c, draft }: { c: Case; draft?: { text: string; n: number } }
   };
   const empty = !(text.trim() && !filesOnly) && !docs.length;
   return <Card>
+    {question && !filesOnly && <>
+      <Heading>{t("Вопрос врачу", "Дәрігерге сұрақ")}</Heading>
+      <Small>{c.doctor_name} · {t("Проверьте текст перед отправкой. Врач увидит вопрос и назначение.", "Мәтінді жібермес бұрын тексеріңіз. Дәрігер сұрақ пен тағайындауды көреді.")}</Small>
+    </>}
     {filesOnly && <Small>{t("Врач запросил документ. Можно отправить только файл.", "Дәрігер құжат сұрады. Тек файл жіберуге болады.")}</Small>}
     {!filesOnly && <Field multiline maxLength={4000} value={text} onChangeText={setText} editable={!outbox || outbox.state === "failed"}
       placeholder={t("Сообщение", "Хабар")} />}
@@ -289,7 +303,8 @@ function Composer({ c, draft }: { c: Case; draft?: { text: string; n: number } }
       <Button tone="secondary" label={t("Проверить отправку", "Жіберуді тексеру")} onPress={() => void send(outbox.body)} />
     </>}
     {outbox?.state === "failed" && <ErrorLine text={outbox.error} />}
-    {outbox?.state !== "unknown" && <Button icon="send" disabled={empty || outbox?.state === "sending"} label={t("Отправить", "Жіберу")} onPress={() => void send(compose())} />}
+    {outbox?.state !== "unknown" && <Button icon="send" disabled={empty || outbox?.state === "sending"}
+      label={question ? t("Отправить врачу", "Дәрігерге жіберу") : t("Отправить", "Жіберу")} onPress={() => void send(compose())} />}
     {c.can_reply && <VoiceRecorder caseId={c.id} onSent={() => refresh()} />}
   </Card>;
 }

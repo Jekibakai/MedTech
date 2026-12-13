@@ -180,14 +180,17 @@ class CareRevisions(CareQueries):
             raise MyDocValidationError
         msg = thread.messages[cmd.sequence - 1]
         if (
-            msg.event != "suggest_visit"
-            or msg.author != "doctor"
+            (msg.event, msg.author) not in (("suggest_visit", "doctor"), ("check_in", "angime"))
             or visit.slot.service_id != msg.service_id
             or visit.slot.start <= msg.sent_at
             or not patient.in_branch(self.ctx, visit.slot)
             or visit.status in ("cancelled", "no_show")
         ):
             raise MyDocValidationError
+        if msg.event == "check_in":
+            task = self.task(thread.task_id)
+            if not task.check_in or task.check_in.case_id != case_id:
+                raise StateConflictError
         key = (case_id, cmd.sequence)
         if key in self.data.repeat_visits or visit.id in self.data.repeat_visits.values():
             raise StateConflictError

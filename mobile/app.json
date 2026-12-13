@@ -25,7 +25,22 @@
           "microphonePermission": "Разрешите MyDoc использовать микрофон, чтобы записать голосовое сообщение или беседу с согласия пациента."
         }
       ],
-      "expo-asset"
+      "expo-asset",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Разрешите MyDoc использовать камеру для съёмки документов и сканирования QR-кода.",
+          "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "Разрешите MyDoc использовать камеру для съёмки документов и сканирования QR-кода.",
+          "photosPermission": "Разрешите MyDoc выбрать снимок документа.",
+          "microphonePermission": false
+        }
+      ]
     ]
   }
 }

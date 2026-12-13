@@ -17,7 +17,16 @@ from datetime import date, time
 from typing import Protocol
 
 from app.domain import follow_up as care
+from app.domain.digitization import Digitization, ReviewDigitization
 from app.domain.identity import FirstLogin, FirstLoginResult, Profile, ProfileUpdate
+from app.domain.opinions import (
+    Opinion,
+    OpinionAnswer,
+    OpinionConsent,
+    OpinionSupplement,
+    RequestOpinion,
+    Specialist,
+)
 from app.domain.visit_support import SupportCommand, VisitSupport
 from app.integrations.mydoc.clinic_care import ClinicCareClient
 from app.integrations.mydoc.models import (
@@ -34,6 +43,7 @@ from app.integrations.mydoc.models import (
     VisitOptions,
 )
 from app.integrations.mydoc.planner import PlannerClient
+from app.integrations.mydoc.sharing import SharingClient
 from app.integrations.mydoc.voice import VoiceClient
 
 
@@ -89,7 +99,23 @@ class UploadResult:
     sha256: str
 
 
-class MyDocClient(VoiceClient, PlannerClient, ClinicCareClient, Protocol):
+class MyDocClient(SharingClient, VoiceClient, PlannerClient, ClinicCareClient, Protocol):
+    async def opinion_specialists(self, ctx: RequestContext) -> list[Specialist]: ...
+
+    async def opinions(self, ctx: RequestContext) -> list[Opinion]: ...
+
+    async def change_opinion(
+        self,
+        ctx: RequestContext,
+        opinion_id: str | None,
+        cmd: RequestOpinion | OpinionConsent | OpinionAnswer | OpinionSupplement,
+        key: str,
+    ) -> Opinion: ...
+
+    async def opinion_file(
+        self, ctx: RequestContext, opinion_id: str, document_id: str
+    ) -> tuple[dict, bytes]: ...
+
     async def authenticate(self, role: Role, phone: str, password: str) -> str:
         """Вернуть идентификатор пользователя МИС."""
         ...
@@ -190,6 +216,14 @@ class MyDocClient(VoiceClient, PlannerClient, ClinicCareClient, Protocol):
     async def patient_documents(self, ctx: RequestContext) -> list[dict]: ...
 
     async def download_document(self, ctx: RequestContext, document_id: str) -> bytes: ...
+
+    async def digitizations(self, ctx: RequestContext, patient_id: str) -> list[Digitization]: ...
+
+    async def save_digitization(self, ctx: RequestContext, draft: Digitization) -> Digitization: ...
+
+    async def review_digitization(
+        self, ctx: RequestContext, document_id: str, data: ReviewDigitization
+    ) -> Digitization: ...
 
     async def upload_status(self, ctx: RequestContext, idempotency_key: str) -> UploadResult:
         """Результат в исходном контексте. NotFoundError, только если записи нет."""

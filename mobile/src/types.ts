@@ -43,6 +43,8 @@ export type Page =
   | { name: "task"; id: string; section?: "barrier" | "result" }
   | { name: "thread"; id: string }
   | { name: "ask"; source: Source }
+  | { name: "opinions" | "sharing" }
+  | { name: "consult"; patientId: string; visitId: string; caseId?: string }
   | { name: "chart"; patientId: string; visitId?: string }
   | { name: "history"; visitId: string }
   | { name: "slots"; serviceId?: string; repeat?: Repeat; reschedule?: string }

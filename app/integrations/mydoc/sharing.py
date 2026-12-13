@@ -1,0 +1,19 @@
+"""МИС контролирует срок, однократность активации QR и каждое чтение."""
+
+from typing import Protocol
+
+from app.domain.sharing import CreateShare, DocumentShare, IssuedShare, ShareRecipient
+from app.integrations.mydoc.models import RequestContext
+
+
+class SharingClient(Protocol):
+    async def share_recipients(self, ctx: RequestContext) -> list[ShareRecipient]: ...
+    async def create_share(
+        self, ctx: RequestContext, cmd: CreateShare, key: str
+    ) -> IssuedShare: ...
+    async def list_shares(self, ctx: RequestContext) -> list[DocumentShare]: ...
+    async def revoke_share(self, ctx: RequestContext, share_id: str) -> DocumentShare: ...
+    async def claim_share(self, ctx: RequestContext, token: str) -> DocumentShare: ...
+    async def shared_document(
+        self, ctx: RequestContext, share_id: str, *, record_open: bool
+    ) -> tuple[str, bytes]: ...

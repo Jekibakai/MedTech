@@ -96,8 +96,13 @@ def test_barrier(api, mis, reason, step):
     assert api.get("patient/cases").json() == []
     if reason in {"cost", "distance", "time"}:
         (option,) = outcome["options"]
-        assert option["price"] == "4500" and option["slot_ids"] == ["s-arai-1222-0900"]
-        mis.take("s-arai-1222-0900")
+        assert option["price"] == "4500" and option["slot_ids"] == [
+            "s-arai-1222-0900",
+            "s-arai-1222-1400",
+            "s-arai-1222-1530",
+        ]
+        for slot_id in option["slot_ids"]:
+            mis.take(slot_id)
         assert send(api, path, {"reason": reason})["next_step"] == "contact_clinic"
     assert api.get("patient/tasks").json()[0]["barrier"] == reason
 
@@ -493,3 +498,111 @@ def test_contact_options_respect_recipient_features(api, mis):
     send(api, "patient/cases", CASE, status=403)
     result = send(api, BASE + "/barriers", {"reason": "change"})
     assert result["next_step"] == "contact_clinic"
+
+
+SCHEDULE = f"doctor/tasks/{TASK}/check-in"
+PROMPT = {"text": "Алия, удалось ли записаться на контрольный анализ?"}
+PRIVATE_REPLY = {
+    "text": "Утром работаю. Могу после обеда. И хочу уточнить у врача, "
+    "до какого дня нужно сдать анализ."
+}
+
+
+def test_angime_delivers_once_and_prepares_two_independent_actions(api, doctor, mis):
+    from app.integrations.mydoc.fake.check_ins import dispatch_due
+
+    body = dict(PROMPT, day="2026-12-15", at="10:15")
+    receipt = send(api, SCHEDULE, body, doctor, token="schedule")
+    assert receipt == send(api, SCHEDULE, body, doctor, token="schedule")
+    assert receipt["task_id"] == TASK and not receipt["case_id"]
+    assert not api.get("patient/tasks").json()[0]["check_in"]
+    assert not api.get("patient/cases").json()
+    scheduled = api.get("doctor/follow-ups", headers=doctor).json()[0]["check_in"]
+    assert scheduled["scheduled_at"] == "2026-12-15T10:15:00+05:00"
+    mis.now = (mis.now + timedelta(days=3)).replace(hour=10, minute=14)
+    dispatch_due(mis)
+    assert not mis.care.cases
+    mis.now += timedelta(minutes=1)
+    dispatch_due(mis)
+    dispatch_due(mis)
+    assert len(mis.care.cases) == 1
+    (case,) = api.get("patient/cases").json()
+    case_id = case["id"]
+    path = "patient/cases/" + case_id
+    assert case["unread"] == 1 and case["task_id"] == TASK
+    assert not api.get("doctor/cases", headers=doctor).json()[0]["unread"]
+    (message,) = api.get(path + "/messages").json()["items"]
+    assert message["author"] == "angime" and message["text"] == PROMPT["text"]
+    before = list(mis.bookings)
+    send(api, path + "/check-in", PRIVATE_REPLY, SAMAL, status=403)
+    send(api, path + "/check-in", PRIVATE_REPLY, ARAI_NORTH, status=403)
+    send(api, path + "/check-in", PRIVATE_REPLY, token="answer")
+    send(api, path + "/check-in", PRIVATE_REPLY, token="answer")
+    send(api, path + "/check-in", PRIVATE_REPLY, status=409)
+    prepared = api.get(path).json()["check_in"]
+    assert prepared["preference"] == "afternoon"
+    assert prepared["draft"] == "До какого дня нужно сдать анализ?"
+    assert prepared["reply"] == PRIVATE_REPLY["text"]
+    assert mis.bookings == before
+    assert "работаю" not in api.get("doctor/cases", headers=doctor).text
+    assert "работаю" not in api.get("doctor/follow-ups", headers=doctor).text
+    assert len(api.get(f"doctor/cases/{case_id}/messages", headers=doctor).json()["items"]) == 1
+    afternoon = [s for s in prepared["slots"] if s["start"][11:16] >= "12:00"]
+    assert len(afternoon) == 2
+    mis.take(afternoon[0]["id"])
+    assert afternoon[0] not in api.get(path).json()["check_in"]["slots"]
+    slot_id = afternoon[1]["id"]
+    assert api.get(f"patient/slots/{slot_id}").status_code == 200
+    visit = send(api, "patient/bookings/confirm", {"slot_id": slot_id}, token="confirm")
+    assert visit["slot"]["id"] == slot_id
+    link = {"sequence": 1, "visit_id": visit["id"]}
+    send(api, path + "/repeat-visits", dict(link, visit_id="visit-s-arai-1219-1000"), status=422)
+    send(api, path + "/repeat-visits", link, token="link")
+    send(api, path + "/repeat-visits", link, token="link")
+    assert api.get(path).json()["check_in"]["draft"] == prepared["draft"]
+    send(api, path + "/messages", {"text": prepared["draft"]}, token="ask")
+    send(api, path + "/messages", {"text": prepared["draft"]}, token="ask")
+    (task,) = api.get("doctor/follow-ups", headers=doctor).json()
+    detail = task["check_in"]
+    assert detail["booking_id"] == visit["id"] and detail["booking_at"] == afternoon[1]["start"]
+    assert detail["question"] == prepared["draft"] and not detail["reply"]
+    assert task["prescription"] == "Контрольный анализ крови." and task["case_ids"] == [case_id]
+    assert task["status"] == "active"
+    (doctor_case,) = api.get("doctor/cases?status=new", headers=doctor).json()
+    assert doctor_case["unread"] == 1 and doctor_case["id"] == case_id
+    send(api, f"patient/visits/{visit['id']}/cancel")
+    updated = api.get("doctor/follow-ups", headers=doctor).json()[0]
+    assert updated["check_in"]["booking_status"] == "cancelled"
+
+
+def test_check_in_validates_policy_dates_and_rechecks_permissions(api, doctor, mis):
+    send(api, SCHEDULE, PROMPT, status=403)
+    send(api, SCHEDULE, dict(PROMPT, day="2026-12-11"), doctor, status=422)
+    send(api, SCHEDULE, dict(PROMPT, day="2026-12-21"), doctor, status=422)
+    send(api, SCHEDULE, dict(PROMPT, at="11:00"), doctor, status=422)
+    send(api, SCHEDULE, dict(PROMPT, day="2026-12-13", at="11:00+03:00"), doctor, status=422)
+    mis.care.policies["arai-center"] = ContactPolicy(fee="200")
+    send(api, SCHEDULE, PROMPT, doctor, status=403)
+    mis.care.policies.clear()
+    send(api, SCHEDULE, dict(PROMPT, day="2026-12-13"), doctor)
+    send(api, SCHEDULE, PROMPT, doctor, status=409)
+    mis.grants["aliya"]["patient"]["arai-center"] = ("care",)
+    mis.now += timedelta(days=1)
+    record = api.get("doctor/follow-ups", headers=doctor).json()[0]["check_in"]
+    assert record["cancelled"] and not mis.care.cases
+
+
+def test_check_in_immediate_and_slot_access(api, doctor, mis):
+    mis.faults["apply_care"] = "lost_response"
+    receipt = send(api, SCHEDULE, PROMPT, doctor, token="now")
+    mis.faults.clear()
+    assert receipt == send(api, SCHEDULE, PROMPT, doctor, token="now")
+    path = "patient/cases/" + receipt["case_id"]
+    send(api, path + "/check-in", {"text": "Түстен кейін. Қай күнге дейін тапсыру керек?"})
+    info = api.get(path).json()["check_in"]
+    assert info["preference"] == "afternoon" and info["draft"] == "Қай күнге дейін тапсыру керек?"
+    mis.grants["aliya"]["patient"]["arai-center"] = ("care", "messages")
+    assert api.get(path).json()["check_in"]["slots"] == []
+    mis.grants["dana"]["doctor"]["arai-center"] = ("care",)
+    assert not api.get("doctor/follow-ups", headers=doctor).json()[0]["check_in"]
+    assert api.get("doctor/operations/status", headers=doctor | key("now")).status_code == 403

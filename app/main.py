@@ -1,5 +1,7 @@
 """Шлюз MyDoc. Swagger UI показывает весь мобильный контракт, включая будущие методы."""
 
+import asyncio
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -15,12 +17,15 @@ from app.api.routes import (
     bonuses,
     clinic_care,
     context,
+    digitization,
     doctor,
     follow_up,
+    opinions,
     patient,
     payments,
     planner,
     profile,
+    sharing,
     uploads,
     visit_support,
     voice,
@@ -28,6 +33,7 @@ from app.api.routes import (
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
 from app.integrations.mydoc.fake import FakeMyDocClient
+from app.integrations.mydoc.fake.check_ins import tick
 from app.services.auth import Sessions
 
 
@@ -48,11 +54,25 @@ def install_cors(server: FastAPI, config: Settings) -> None:
         )
 
 
+@asynccontextmanager
+async def lifespan(server: FastAPI):
+    client = getattr(server.state, "mydoc", None)
+    if not isinstance(client, FakeMyDocClient):
+        yield
+        return
+    async with asyncio.TaskGroup() as group:
+        ticker = group.create_task(tick(client))
+        try:
+            yield
+        finally:
+            ticker.cancel()
+
+
 settings = get_settings()
 configure_logging(settings.log_level)
 contract = Path(__file__).resolve().parents[1] / "docs/api/openapi.yaml"
 
-app = FastAPI(title="MyDoc Gateway", version="0.1.0", docs_url=None)
+app = FastAPI(title="MyDoc Gateway", version="0.1.0", docs_url=None, lifespan=lifespan)
 install_cors(app, settings)
 app.state.mydoc = FakeMyDocClient.with_visits() if settings.mydoc_use_fake else None
 if settings.mydoc_use_fake:
@@ -64,11 +84,14 @@ install_handlers(app)
 for router in (
     auth.router,
     context.router,
+    opinions.router,
     patient.router,
     profile.router,
     bonuses.router,
     payments.router,
     uploads.router,
+    digitization.router,
+    sharing.router,
     doctor.router,
     follow_up.router,
     clinic_care.router,

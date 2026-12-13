@@ -5,6 +5,7 @@ from datetime import date, datetime
 
 from app.domain import follow_up as care
 from app.domain.clinic_care import ConsultationPayment
+from app.domain.opinions import Opinion
 from app.integrations.mydoc.models import Booking
 
 
@@ -19,6 +20,15 @@ class Participants:
     def of(cls, visit: Booking) -> "Participants":
         slot = visit.slot
         return cls(visit.patient_id, slot.doctor_id, slot.clinic_id, slot.branch_id)
+
+
+@dataclass
+class CheckIn:
+    scheduled_at: datetime
+    text: str
+    case_id: str | None = None
+    cancelled: bool = False
+    private_reply: str | None = field(default=None, repr=False)
 
 
 @dataclass
@@ -39,6 +49,7 @@ class Assignment:
     published_at: datetime | None = None
     superseded_by: str | None = None
     barriers: list[tuple[datetime, care.Barrier]] = field(default_factory=list)
+    check_in: CheckIn | None = None
 
     def __post_init__(self) -> None:
         if not self.series_id:
@@ -71,6 +82,11 @@ class Operation:
 
 @dataclass
 class CareStore:
+    opinions: dict[str, Opinion] = field(default_factory=dict, repr=False)
+    file_hashes: dict[tuple[str, str], bytes] = field(default_factory=dict, repr=False)
+    opinion_keys: dict[tuple[str, str, str, str], tuple[bytes, str]] = field(
+        default_factory=dict, repr=False
+    )
     policies: dict[str, care.ContactPolicy] = field(default_factory=dict)
     tasks: dict[str, Assignment] = field(default_factory=dict)
     cases: dict[str, Thread] = field(default_factory=dict)

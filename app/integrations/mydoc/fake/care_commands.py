@@ -11,7 +11,7 @@ from app.integrations.mydoc.client import (
 )
 from app.integrations.mydoc.models import Booking
 
-from . import patient
+from . import check_ins, patient
 from .care_revisions import CareRevisions
 from .care_store import Assignment, Operation, Participants, Thread
 
@@ -76,6 +76,11 @@ class CareCabinet(CareRevisions):
             result = self.set_preference(target, cmd)
         elif isinstance(cmd, care.ClaimReminder) and not self.doctor:
             result = self.claim(target, cmd)
+        elif isinstance(cmd, care.ScheduleCheckIn) and self.doctor:
+            features.add("messages")
+            result = check_ins.schedule(self, target, cmd)
+        elif isinstance(cmd, care.ReplyCheckIn) and not self.doctor:
+            result = check_ins.reply(self, target, cmd)
         elif isinstance(cmd, care.LinkVisit) and not self.doctor:
             features.add("visits")
             result = self.link(target, cmd)
@@ -248,6 +253,8 @@ class CareCabinet(CareRevisions):
             raise AccessDeniedError
         self.check_files(self.visit(thread.visit_id, "messages"), cmd.document_ids)
         status = "new" if not self.doctor and thread.status == "new" else "in_progress"
+        if not self.doctor and len(thread.messages) == 1 and thread.messages[0].event == "check_in":
+            status = "new"
         return self.append(thread, status, text=cmd.text, document_ids=cmd.document_ids)
 
     def action(self, case_id: str, cmd: care.CaseAction) -> care.Receipt:

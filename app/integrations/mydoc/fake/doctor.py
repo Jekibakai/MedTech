@@ -21,7 +21,15 @@ if TYPE_CHECKING:
     from .store import DemoStore
 
 DOCTOR_PHONE = "+77000000002"
-DOCTOR_FEATURES = ("schedule", "visit_status", "chart", "protocols", "care", "messages")
+DOCTOR_FEATURES = (
+    "schedule",
+    "visit_status",
+    "chart",
+    "protocols",
+    "care",
+    "messages",
+    "shared_documents",
+)
 
 
 # Правила демо-МИС. Шлюз получает доступные действия вместе с записью.
@@ -36,6 +44,7 @@ TRANSITIONS = {
 def demo_doctors() -> list[Doctor]:
     return [
         Doctor("dana", "arai", "Дана Омарова", "терапевт", ("arai-center",)),
+        Doctor("mira", "samal", "Мира Садыкова", "кардиолог", ("samal-main",)),
         Doctor("aidos", "samal", "Айдос Серикбаев", "терапевт", ("samal-main",)),
         Doctor("erlan", "arai", "Ерлан Ахметов", "терапевт", ("arai-north",)),
         Doctor("lab-arai", "arai", "Процедурный кабинет", "анализ", ("arai-center",)),

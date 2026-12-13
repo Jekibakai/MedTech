@@ -77,6 +77,26 @@ class ClaimReminder(Input):
     event_id: Identifier
 
 
+class ScheduleCheckIn(Input):
+    """Пустая дата означает «сейчас», иначе время местное для филиала."""
+
+    text: Text
+    day: date | None = None
+    at: time = time(9)
+
+    @model_validator(mode="after")
+    def local_time(self) -> Self:
+        if self.day is None and "at" in self.model_fields_set:
+            raise ValueError("Для отложенного сообщения выберите дату")
+        if self.at.tzinfo or self.at.second or self.at.microsecond:
+            raise ValueError("Нужно местное время с точностью до минуты")
+        return self
+
+
+class ReplyCheckIn(Input):
+    text: Text
+
+
 class LinkVisit(Input):
     sequence: int = Field(ge=1, strict=True)
     visit_id: Identifier
@@ -209,6 +229,8 @@ Command = (
     | PublishPrescription
     | ReminderPreference
     | ClaimReminder
+    | ScheduleCheckIn
+    | ReplyCheckIn
     | UpdateContactPolicy
     | LinkVisit
     | CompleteTask
@@ -258,6 +280,28 @@ class Review(BaseModel):
     comment: str | None = None
 
 
+class CheckInSlot(BaseModel):
+    id: str
+    start: datetime
+    price: str | None
+
+
+class CheckIn(BaseModel):
+    scheduled_at: datetime
+    text: str
+    case_id: str | None = None
+    cancelled: bool = False
+    reply: str | None = None
+    draft: str | None = None
+    preference: Literal["morning", "afternoon"] | None = None
+    question: str | None = None
+    service_id: str | None = None
+    slots: list[CheckInSlot] = Field(default_factory=list)
+    booking_id: str | None = None
+    booking_at: datetime | None = None
+    booking_status: str | None = None
+
+
 class Task(Source):
     id: str
     protocol_id: str
@@ -285,6 +329,7 @@ class Task(Source):
     repeat_count: int
     interval_days: int
     occurrence: int
+    check_in: CheckIn | None = None
 
 
 class Plan(BaseModel):
@@ -294,7 +339,7 @@ class Plan(BaseModel):
 
 class Message(BaseModel):
     sequence: int
-    author: Literal["patient", "doctor"]
+    author: Literal["patient", "doctor", "angime"]
     sent_at: datetime
     text: str | None = None
     document_ids: tuple[str, ...] = ()
@@ -302,6 +347,7 @@ class Message(BaseModel):
     existing_visit_ids: tuple[str, ...] = ()
     event: Literal[
         "message",
+        "check_in",
         "submission",
         "decision",
         "request_documents",
@@ -336,6 +382,7 @@ class Case(Source):
     can_reply: bool
     can_send_requested_file: bool
     can_open_chart: bool
+    check_in: CheckIn | None = None
 
 
 class ServiceOption(BaseModel):

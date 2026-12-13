@@ -2745,6 +2745,809 @@ paths:
         '409': {$ref: '#/components/responses/CareConflict'}
         '422': {$ref: '#/components/responses/Validation'}
         '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/opinions/specialists:
+    get:
+      tags:
+      - Второе мнение
+      summary: Доступные консультанты и тарифы
+      operationId: opinionSpecialists
+      security:
+      - HTTPBearer: []
+      parameters:
+      - $ref: '#/components/parameters/Role'
+      - $ref: '#/components/parameters/ClinicId'
+      - $ref: '#/components/parameters/BranchId'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Specialist'
+                title: Response Opinionspecialists
+        '422':
+          $ref: '#/components/responses/Validation'
+        '401':
+          $ref: '#/components/responses/Expired'
+        '403':
+          $ref: '#/components/responses/Denied'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/CareConflict'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /api/v1/opinions:
+    get:
+      tags:
+      - Второе мнение
+      summary: Мои запросы второго мнения
+      operationId: opinions
+      security:
+      - HTTPBearer: []
+      parameters:
+      - $ref: '#/components/parameters/Role'
+      - $ref: '#/components/parameters/ClinicId'
+      - $ref: '#/components/parameters/BranchId'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Opinion'
+                title: Response Opinions
+        '422':
+          $ref: '#/components/responses/Validation'
+        '401':
+          $ref: '#/components/responses/Expired'
+        '403':
+          $ref: '#/components/responses/Denied'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/CareConflict'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+    post:
+      tags:
+      - Второе мнение
+      summary: Предложить пациенту консультацию
+      operationId: requestOpinion
+      security:
+      - HTTPBearer: []
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/Role'
+      - $ref: '#/components/parameters/ClinicId'
+      - $ref: '#/components/parameters/BranchId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RequestOpinion'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Opinion'
+        '422':
+          $ref: '#/components/responses/Validation'
+        '401':
+          $ref: '#/components/responses/Expired'
+        '403':
+          $ref: '#/components/responses/Denied'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/CareConflict'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /api/v1/opinions/{opinion_id}/consent:
+    post:
+      tags:
+      - Второе мнение
+      summary: Принять условия или отказаться
+      operationId: opinionConsent
+      security:
+      - HTTPBearer: []
+      parameters:
+      - $ref: '#/components/parameters/PathOpinionId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/Role'
+      - $ref: '#/components/parameters/ClinicId'
+      - $ref: '#/components/parameters/BranchId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OpinionConsent'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Opinion'
+        '422':
+          $ref: '#/components/responses/Validation'
+        '401':
+          $ref: '#/components/responses/Expired'
+        '403':
+          $ref: '#/components/responses/Denied'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/CareConflict'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /api/v1/opinions/{opinion_id}/answer:
+    post:
+      tags:
+      - Второе мнение
+      summary: Ответ специалиста
+      operationId: answerOpinion
+      security:
+      - HTTPBearer: []
+      parameters:
+      - $ref: '#/components/parameters/PathOpinionId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/Role'
+      - $ref: '#/components/parameters/ClinicId'
+      - $ref: '#/components/parameters/BranchId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OpinionAnswer'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Opinion'
+        '422':
+          $ref: '#/components/responses/Validation'
+        '401':
+          $ref: '#/components/responses/Expired'
+        '403':
+          $ref: '#/components/responses/Denied'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/CareConflict'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /api/v1/opinions/{opinion_id}/supplement:
+    post:
+      tags:
+      - Второе мнение
+      summary: Передать запрошенные сведения
+      operationId: supplementOpinion
+      security:
+      - HTTPBearer: []
+      parameters:
+      - $ref: '#/components/parameters/PathOpinionId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/Role'
+      - $ref: '#/components/parameters/ClinicId'
+      - $ref: '#/components/parameters/BranchId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OpinionSupplement'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Opinion'
+        '422':
+          $ref: '#/components/responses/Validation'
+        '401':
+          $ref: '#/components/responses/Expired'
+        '403':
+          $ref: '#/components/responses/Denied'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/CareConflict'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /api/v1/opinions/{opinion_id}/files/{document_id}:
+    get:
+      tags:
+      - Второе мнение
+      summary: Открыть согласованный файл
+      operationId: opinionFile
+      security:
+      - HTTPBearer: []
+      parameters:
+      - $ref: '#/components/parameters/PathOpinionId'
+      - $ref: '#/components/parameters/PatientDocumentId'
+      - $ref: '#/components/parameters/Role'
+      - $ref: '#/components/parameters/ClinicId'
+      - $ref: '#/components/parameters/BranchId'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '422':
+          $ref: '#/components/responses/Validation'
+        '401':
+          $ref: '#/components/responses/Expired'
+        '403':
+          $ref: '#/components/responses/Denied'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/CareConflict'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /api/v1/patient/digitizations:
+    get:
+      tags:
+      - Оцифровка документов
+      summary: Patient List
+      operationId: patientDigitizations
+      security:
+      - HTTPBearer: []
+      parameters:
+      - $ref: '#/components/parameters/Role'
+      - $ref: '#/components/parameters/ClinicId'
+      - $ref: '#/components/parameters/BranchId'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Digitization'
+                title: Response Patientdigitizations
+        '422':
+          $ref: '#/components/responses/Validation'
+        '401':
+          $ref: '#/components/responses/Expired'
+        '403':
+          $ref: '#/components/responses/Denied'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/CareConflict'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /api/v1/doctor/patients/{patient_id}/digitizations:
+    get:
+      tags:
+      - Оцифровка документов
+      summary: Doctor List
+      operationId: chartDigitizations
+      security:
+      - HTTPBearer: []
+      parameters:
+      - $ref: '#/components/parameters/ChartPatientId'
+      - $ref: '#/components/parameters/Role'
+      - $ref: '#/components/parameters/ClinicId'
+      - $ref: '#/components/parameters/BranchId'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Digitization'
+                title: Response Chartdigitizations
+        '422':
+          $ref: '#/components/responses/Validation'
+        '401':
+          $ref: '#/components/responses/Expired'
+        '403':
+          $ref: '#/components/responses/Denied'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/CareConflict'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /api/v1/patient/digitizations/{document_id}:
+    post:
+      tags:
+      - Оцифровка документов
+      summary: Extract
+      operationId: digitizeUpload
+      security:
+      - HTTPBearer: []
+      parameters:
+      - $ref: '#/components/parameters/PatientDocumentId'
+      - $ref: '#/components/parameters/Role'
+      - $ref: '#/components/parameters/ClinicId'
+      - $ref: '#/components/parameters/BranchId'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Digitization'
+        '422':
+          $ref: '#/components/responses/Validation'
+        '401':
+          $ref: '#/components/responses/Expired'
+        '403':
+          $ref: '#/components/responses/Denied'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/CareConflict'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+    patch:
+      tags:
+      - Оцифровка документов
+      summary: Review
+      operationId: reviewDigitization
+      security:
+      - HTTPBearer: []
+      parameters:
+      - $ref: '#/components/parameters/PatientDocumentId'
+      - $ref: '#/components/parameters/Role'
+      - $ref: '#/components/parameters/ClinicId'
+      - $ref: '#/components/parameters/BranchId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReviewDigitization'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Digitization'
+        '422':
+          $ref: '#/components/responses/Validation'
+        '401':
+          $ref: '#/components/responses/Expired'
+        '403':
+          $ref: '#/components/responses/Denied'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/CareConflict'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /api/v1/patient/digitizations/{document_id}/pages/{page}:
+    get:
+      tags:
+      - Оцифровка документов
+      summary: Patient Page
+      operationId: patientSourcePage
+      security:
+      - HTTPBearer: []
+      parameters:
+      - $ref: '#/components/parameters/PatientDocumentId'
+      - $ref: '#/components/parameters/PathPage'
+      - $ref: '#/components/parameters/Role'
+      - $ref: '#/components/parameters/ClinicId'
+      - $ref: '#/components/parameters/BranchId'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/png:
+              schema:
+                type: string
+                format: binary
+        '422':
+          $ref: '#/components/responses/Validation'
+        '401':
+          $ref: '#/components/responses/Expired'
+        '403':
+          $ref: '#/components/responses/Denied'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/CareConflict'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /api/v1/doctor/patients/{patient_id}/digitizations/{document_id}/pages/{page}:
+    get:
+      tags:
+      - Оцифровка документов
+      summary: Chart Page
+      operationId: chartSourcePage
+      security:
+      - HTTPBearer: []
+      parameters:
+      - $ref: '#/components/parameters/ChartPatientId'
+      - $ref: '#/components/parameters/PatientDocumentId'
+      - $ref: '#/components/parameters/PathPage'
+      - $ref: '#/components/parameters/Role'
+      - $ref: '#/components/parameters/ClinicId'
+      - $ref: '#/components/parameters/BranchId'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/png:
+              schema:
+                type: string
+                format: binary
+        '422':
+          $ref: '#/components/responses/Validation'
+        '401':
+          $ref: '#/components/responses/Expired'
+        '403':
+          $ref: '#/components/responses/Denied'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/CareConflict'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /api/v1/patient/share-recipients:
+    get:
+      tags:
+      - Временный доступ
+      summary: Врачи, принимающие документы по QR
+      operationId: recipients_api_v1_patient_share_recipients_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - $ref: '#/components/parameters/Role'
+      - $ref: '#/components/parameters/ClinicId'
+      - $ref: '#/components/parameters/BranchId'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ShareRecipient'
+                title: Response Recipients Api V1 Patient Share Recipients Get
+        '422':
+          $ref: '#/components/responses/Validation'
+        '401':
+          $ref: '#/components/responses/Expired'
+        '403':
+          $ref: '#/components/responses/Denied'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/CareConflict'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /api/v1/patient/document-shares:
+    post:
+      tags:
+      - Временный доступ
+      summary: Создать одноразовый QR для одного документа
+      operationId: create_share_api_v1_patient_document_shares_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/Role'
+      - $ref: '#/components/parameters/ClinicId'
+      - $ref: '#/components/parameters/BranchId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateShare'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IssuedShare'
+        '422':
+          $ref: '#/components/responses/Validation'
+        '401':
+          $ref: '#/components/responses/Expired'
+        '403':
+          $ref: '#/components/responses/Denied'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/CareConflict'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+    get:
+      tags:
+      - Временный доступ
+      summary: Кому открыт доступ и кто смотрел документ
+      operationId: issued_shares_api_v1_patient_document_shares_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - $ref: '#/components/parameters/Role'
+      - $ref: '#/components/parameters/ClinicId'
+      - $ref: '#/components/parameters/BranchId'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/DocumentShare'
+                title: Response Issued Shares Api V1 Patient Document Shares Get
+        '422':
+          $ref: '#/components/responses/Validation'
+        '401':
+          $ref: '#/components/responses/Expired'
+        '403':
+          $ref: '#/components/responses/Denied'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/CareConflict'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /api/v1/patient/document-shares/{share_id}/revoke:
+    post:
+      tags:
+      - Временный доступ
+      summary: Отозвать доступ
+      operationId: revoke_share_api_v1_patient_document_shares__share_id__revoke_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - $ref: '#/components/parameters/PathShareId'
+      - $ref: '#/components/parameters/Role'
+      - $ref: '#/components/parameters/ClinicId'
+      - $ref: '#/components/parameters/BranchId'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentShare'
+        '422':
+          $ref: '#/components/responses/Validation'
+        '401':
+          $ref: '#/components/responses/Expired'
+        '403':
+          $ref: '#/components/responses/Denied'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/CareConflict'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /api/v1/doctor/document-shares/claim:
+    post:
+      tags:
+      - Временный доступ
+      summary: Активировать одноразовый QR получателя
+      operationId: claim_share_api_v1_doctor_document_shares_claim_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - $ref: '#/components/parameters/Role'
+      - $ref: '#/components/parameters/ClinicId'
+      - $ref: '#/components/parameters/BranchId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClaimShare'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentShare'
+        '422':
+          $ref: '#/components/responses/Validation'
+        '401':
+          $ref: '#/components/responses/Expired'
+        '403':
+          $ref: '#/components/responses/Denied'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/CareConflict'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /api/v1/doctor/document-shares:
+    get:
+      tags:
+      - Временный доступ
+      summary: Документы с действующим доступом
+      operationId: active_shares_api_v1_doctor_document_shares_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - $ref: '#/components/parameters/Role'
+      - $ref: '#/components/parameters/ClinicId'
+      - $ref: '#/components/parameters/BranchId'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/DocumentShare'
+                title: Response Active Shares Api V1 Doctor Document Shares Get
+        '422':
+          $ref: '#/components/responses/Validation'
+        '401':
+          $ref: '#/components/responses/Expired'
+        '403':
+          $ref: '#/components/responses/Denied'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/CareConflict'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /api/v1/doctor/document-shares/{share_id}/content:
+    get:
+      tags:
+      - Временный доступ
+      summary: Просмотреть страницу переданного документа
+      operationId: shared_page_api_v1_doctor_document_shares__share_id__content_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - $ref: '#/components/parameters/PathShareId'
+      - $ref: '#/components/parameters/QueryPage'
+      - $ref: '#/components/parameters/Role'
+      - $ref: '#/components/parameters/ClinicId'
+      - $ref: '#/components/parameters/BranchId'
+      responses:
+        '200':
+          description: Successful Response
+          headers:
+            X-Page-Count:
+              schema:
+                type: integer
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            text/plain:
+              schema:
+                type: string
+                format: binary
+        '422':
+          $ref: '#/components/responses/Validation'
+        '401':
+          $ref: '#/components/responses/Expired'
+        '403':
+          $ref: '#/components/responses/Denied'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/CareConflict'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /api/v1/patient/cases/{case_id}/check-in:
+    post:
+      tags:
+      - План лечения
+      summary: Ответить Angime и подготовить вопрос врачу
+      operationId: reply_check_in_api_v1_patient_cases__case_id__check_in_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - $ref: '#/components/parameters/CarePathCaseId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/Role'
+      - $ref: '#/components/parameters/ClinicId'
+      - $ref: '#/components/parameters/BranchId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReplyCheckIn'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Receipt'
+        '422':
+          $ref: '#/components/responses/Validation'
+        '401':
+          $ref: '#/components/responses/Expired'
+        '403':
+          $ref: '#/components/responses/Denied'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/CareConflict'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /api/v1/doctor/tasks/{task_id}/check-in:
+    post:
+      tags:
+      - Контроль лечения
+      summary: Поручить Angime уточнить выполнение назначения
+      operationId: schedule_check_in_api_v1_doctor_tasks__task_id__check_in_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - $ref: '#/components/parameters/CarePathTaskId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/Role'
+      - $ref: '#/components/parameters/ClinicId'
+      - $ref: '#/components/parameters/BranchId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScheduleCheckIn'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Receipt'
+        '422':
+          $ref: '#/components/responses/Validation'
+        '401':
+          $ref: '#/components/responses/Expired'
+        '403':
+          $ref: '#/components/responses/Denied'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/CareConflict'
+        '503':
+          $ref: '#/components/responses/Unavailable'
 components:
   schemas:
     Access:
@@ -3184,53 +3987,105 @@ components:
           description: В МИС к этой редакции приложены подпись и печать врача.
     Case:
       properties:
-        visit_id: {type: string}
-        clinic_name: {type: string}
-        clinic_id: {type: string}
-        branch_id: {type: string}
-        patient_id: {type: string}
-        patient_name: {type: string}
-        doctor_id: {type: string}
-        doctor_name: {type: string}
-        id: {type: string}
+        visit_id:
+          type: string
+        clinic_name:
+          type: string
+        clinic_id:
+          type: string
+        branch_id:
+          type: string
+        patient_id:
+          type: string
+        patient_name:
+          type: string
+        doctor_id:
+          type: string
+        doctor_name:
+          type: string
+        id:
+          type: string
         topic:
           type: string
-          enum: [recommendation, prescription, result, change]
+          enum:
+          - recommendation
+          - prescription
+          - result
+          - change
         task_id:
           anyOf:
-          - {type: string}
-          - {type: 'null'}
+          - type: string
+          - type: 'null'
         analysis_id:
           anyOf:
-          - {type: string}
-          - {type: 'null'}
+          - type: string
+          - type: 'null'
         prescription:
           anyOf:
-          - {type: string}
-          - {type: 'null'}
+          - type: string
+          - type: 'null'
         prescription_version:
           anyOf:
-          - {type: integer}
-          - {type: 'null'}
+          - type: integer
+          - type: 'null'
         prescription_current:
           anyOf:
-          - {type: boolean}
-          - {type: 'null'}
+          - type: boolean
+          - type: 'null'
         status:
           type: string
-          enum: [new, in_progress, waiting_patient, resolved]
-        version: {type: integer}
-        last_message_at: {type: string, format: date-time}
-        unread: {type: integer}
+          enum:
+          - new
+          - in_progress
+          - waiting_patient
+          - resolved
+        version:
+          type: integer
+        last_message_at:
+          type: string
+          format: date-time
+        unread:
+          type: integer
         expected_reply_at:
           anyOf:
-          - {type: string, format: date-time}
-          - {type: 'null'}
-        can_reply: {type: boolean}
-        can_send_requested_file: {type: boolean}
-        can_open_chart: {type: boolean}
+          - type: string
+            format: date-time
+          - type: 'null'
+        can_reply:
+          type: boolean
+        can_send_requested_file:
+          type: boolean
+        can_open_chart:
+          type: boolean
+        check_in:
+          anyOf:
+          - $ref: '#/components/schemas/CheckIn'
+          - type: 'null'
       type: object
-      required: [visit_id, clinic_name, clinic_id, branch_id, patient_id, patient_name, doctor_id, doctor_name, id, topic, task_id, analysis_id, prescription, prescription_version, prescription_current, status, version, last_message_at, unread, expected_reply_at, can_reply, can_send_requested_file, can_open_chart]
+      required:
+      - visit_id
+      - clinic_name
+      - clinic_id
+      - branch_id
+      - patient_id
+      - patient_name
+      - doctor_id
+      - doctor_name
+      - id
+      - topic
+      - task_id
+      - analysis_id
+      - prescription
+      - prescription_version
+      - prescription_current
+      - status
+      - version
+      - last_message_at
+      - unread
+      - expected_reply_at
+      - can_reply
+      - can_send_requested_file
+      - can_open_chart
     CaseAction:
       properties:
         action:
@@ -3331,46 +4186,68 @@ components:
       type: object
     Message:
       properties:
-        sequence: {type: integer}
+        sequence:
+          type: integer
         author:
           type: string
-          enum: [patient, doctor]
-        sent_at: {type: string, format: date-time}
+          enum:
+          - patient
+          - doctor
+          - angime
+        sent_at:
+          type: string
+          format: date-time
         text:
           anyOf:
-          - {type: string}
-          - {type: 'null'}
+          - type: string
+          - type: 'null'
         document_ids:
-          items: {type: string}
+          items:
+            type: string
           type: array
           default: []
         audio_id:
           anyOf:
-          - {type: string}
-          - {type: 'null'}
+          - type: string
+          - type: 'null'
         existing_visit_ids:
-          items: {type: string}
+          items:
+            type: string
           type: array
           default: []
         event:
           type: string
-          enum: [message, submission, decision, request_documents, suggest_visit, resolve, take, voice]
+          enum:
+          - message
+          - check_in
+          - submission
+          - decision
+          - request_documents
+          - suggest_visit
+          - resolve
+          - take
+          - voice
           default: message
         review_id:
           anyOf:
-          - {type: string}
-          - {type: 'null'}
+          - type: string
+          - type: 'null'
         decision:
           anyOf:
           - type: string
-            enum: [accepted, clarification]
-          - {type: 'null'}
+            enum:
+            - accepted
+            - clarification
+          - type: 'null'
         service_id:
           anyOf:
-          - {type: string}
-          - {type: 'null'}
+          - type: string
+          - type: 'null'
       type: object
-      required: [sequence, author, sent_at]
+      required:
+      - sequence
+      - author
+      - sent_at
     Messages:
       properties:
         items:
@@ -3609,60 +4486,148 @@ components:
       required: [document_id]
     Task:
       properties:
-        visit_id: {type: string}
-        clinic_name: {type: string}
-        clinic_id: {type: string}
-        branch_id: {type: string}
-        patient_id: {type: string}
-        patient_name: {type: string}
-        doctor_id: {type: string}
-        doctor_name: {type: string}
-        id: {type: string}
-        protocol_id: {type: string}
-        prescription: {type: string}
-        version: {type: integer}
-        is_current: {type: boolean}
+        visit_id:
+          type: string
+        clinic_name:
+          type: string
+        clinic_id:
+          type: string
+        branch_id:
+          type: string
+        patient_id:
+          type: string
+        patient_name:
+          type: string
+        doctor_id:
+          type: string
+        doctor_name:
+          type: string
+        id:
+          type: string
+        protocol_id:
+          type: string
+        prescription:
+          type: string
+        version:
+          type: integer
+        is_current:
+          type: boolean
         service_id:
           anyOf:
-          - {type: string}
-          - {type: 'null'}
-        requires_result: {type: boolean}
-        due_date: {type: string, format: date}
-        days_left: {type: integer}
+          - type: string
+          - type: 'null'
+        requires_result:
+          type: boolean
+        due_date:
+          type: string
+          format: date
+        days_left:
+          type: integer
         queue:
           type: string
-          enum: [pending_review, overdue, due_soon, completed, active, archived]
+          enum:
+          - pending_review
+          - overdue
+          - due_soon
+          - completed
+          - active
+          - archived
         status:
           type: string
-          enum: [active, awaiting_result, pending_review, clarification, completed]
+          enum:
+          - active
+          - awaiting_result
+          - pending_review
+          - clarification
+          - completed
         marked_at:
           anyOf:
-          - {type: string, format: date-time}
-          - {type: 'null'}
+          - type: string
+            format: date-time
+          - type: 'null'
         barrier:
           anyOf:
           - type: string
-            enum: [cost, time, distance, external_lab, unclear, change]
-          - {type: 'null'}
+            enum:
+            - cost
+            - time
+            - distance
+            - external_lab
+            - unclear
+            - change
+          - type: 'null'
         reviews:
-          items: {$ref: '#/components/schemas/Review'}
+          items:
+            $ref: '#/components/schemas/Review'
           type: array
         case_ids:
-          items: {type: string}
+          items:
+            type: string
           type: array
-        can_submit: {type: boolean}
-        can_complete: {type: boolean}
-        can_report_barrier: {type: boolean}
-        reminders_active: {type: boolean}
-        reminders_enabled: {type: boolean}
-        series_id: {type: string}
-        published_at: {type: string, format: date-time}
-        reminder_time: {type: string, format: time}
-        repeat_count: {type: integer}
-        interval_days: {type: integer}
-        occurrence: {type: integer}
+        can_submit:
+          type: boolean
+        can_complete:
+          type: boolean
+        can_report_barrier:
+          type: boolean
+        reminders_active:
+          type: boolean
+        reminders_enabled:
+          type: boolean
+        series_id:
+          type: string
+        published_at:
+          type: string
+          format: date-time
+        reminder_time:
+          type: string
+          format: time
+        repeat_count:
+          type: integer
+        interval_days:
+          type: integer
+        occurrence:
+          type: integer
+        check_in:
+          anyOf:
+          - $ref: '#/components/schemas/CheckIn'
+          - type: 'null'
       type: object
-      required: [visit_id, clinic_name, clinic_id, branch_id, patient_id, patient_name, doctor_id, doctor_name, id, protocol_id, prescription, version, is_current, service_id, requires_result, due_date, days_left, queue, status, marked_at, barrier, reviews, case_ids, can_submit, can_complete, can_report_barrier, reminders_active, reminders_enabled, series_id, published_at, reminder_time, repeat_count, interval_days, occurrence]
+      required:
+      - visit_id
+      - clinic_name
+      - clinic_id
+      - branch_id
+      - patient_id
+      - patient_name
+      - doctor_id
+      - doctor_name
+      - id
+      - protocol_id
+      - prescription
+      - version
+      - is_current
+      - service_id
+      - requires_result
+      - due_date
+      - days_left
+      - queue
+      - status
+      - marked_at
+      - barrier
+      - reviews
+      - case_ids
+      - can_submit
+      - can_complete
+      - can_report_barrier
+      - reminders_active
+      - reminders_enabled
+      - series_id
+      - published_at
+      - reminder_time
+      - repeat_count
+      - interval_days
+      - occurrence
     TrackPrescription:
       properties:
         prescription: {type: string, maxLength: 4000, minLength: 1}
@@ -4361,6 +5326,569 @@ components:
       type: object
       required: [expected_version]
       description: Передавайте только изменённые поля. `null` очищает email или адрес.
+    CheckIn:
+      properties:
+        scheduled_at:
+          type: string
+          format: date-time
+        text:
+          type: string
+        case_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+        cancelled:
+          type: boolean
+          default: false
+        reply:
+          anyOf:
+          - type: string
+          - type: 'null'
+        draft:
+          anyOf:
+          - type: string
+          - type: 'null'
+        preference:
+          anyOf:
+          - type: string
+            enum:
+            - morning
+            - afternoon
+          - type: 'null'
+        question:
+          anyOf:
+          - type: string
+          - type: 'null'
+        service_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+        slots:
+          items:
+            $ref: '#/components/schemas/CheckInSlot'
+          type: array
+        booking_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+        booking_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+        booking_status:
+          anyOf:
+          - type: string
+          - type: 'null'
+      type: object
+      required:
+      - scheduled_at
+      - text
+    CheckInSlot:
+      properties:
+        id:
+          type: string
+        start:
+          type: string
+          format: date-time
+        price:
+          anyOf:
+          - type: string
+          - type: 'null'
+      type: object
+      required:
+      - id
+      - start
+      - price
+    ClaimShare:
+      properties:
+        token:
+          type: string
+          pattern: ^MD1-[A-Z2-7]{24}$
+      additionalProperties: false
+      type: object
+      required:
+      - token
+    CreateShare:
+      properties:
+        document_id:
+          type: string
+          maxLength: 160
+          minLength: 1
+          pattern: ^\S+$
+        doctor_id:
+          type: string
+          maxLength: 160
+          minLength: 1
+          pattern: ^\S+$
+        branch_id:
+          type: string
+          maxLength: 160
+          minLength: 1
+          pattern: ^\S+$
+        minutes:
+          type: integer
+          enum:
+          - 15
+          - 30
+          - 60
+          default: 30
+      additionalProperties: false
+      type: object
+      required:
+      - document_id
+      - doctor_id
+      - branch_id
+    Digitization:
+      properties:
+        document_id:
+          type: string
+        page_count:
+          type: integer
+        study_date:
+          anyOf:
+          - type: string
+            format: date
+          - type: 'null'
+        clinic:
+          anyOf:
+          - type: string
+          - type: 'null'
+        name:
+          anyOf:
+          - type: string
+          - type: 'null'
+        results:
+          items:
+            $ref: '#/components/schemas/Measurement'
+          type: array
+        check:
+          items:
+            type: string
+            enum:
+            - study_date
+            - clinic
+            - name
+            - results
+            - partial
+            - unreadable
+          type: array
+        reviewed:
+          type: boolean
+        duplicate_of:
+          anyOf:
+          - type: string
+          - type: 'null'
+      type: object
+      required:
+      - document_id
+      - page_count
+      - study_date
+      - clinic
+      - name
+      - results
+      - check
+      - reviewed
+      - duplicate_of
+    DocumentShare:
+      properties:
+        id:
+          type: string
+        recipient:
+          $ref: '#/components/schemas/ShareRecipient'
+        patient_name:
+          type: string
+        clinic:
+          type: string
+        name:
+          type: string
+        date:
+          type: string
+          format: date
+        media_type:
+          type: string
+        status:
+          type: string
+          enum:
+          - pending
+          - active
+          - expired
+          - revoked
+        expires_at:
+          type: string
+          format: date-time
+        claimed_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+        opened_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+        revoked_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+      type: object
+      required:
+      - id
+      - recipient
+      - patient_name
+      - clinic
+      - name
+      - date
+      - media_type
+      - status
+      - expires_at
+      - claimed_at
+      - opened_at
+      - revoked_at
+    IssuedShare:
+      properties:
+        share:
+          $ref: '#/components/schemas/DocumentShare'
+        token:
+          type: string
+      type: object
+      required:
+      - share
+      - token
+    Measurement:
+      properties:
+        label:
+          type: string
+          maxLength: 160
+          minLength: 1
+        value:
+          type: string
+          maxLength: 160
+          minLength: 1
+        unit:
+          type: string
+          maxLength: 40
+        page:
+          type: integer
+          minimum: 1.0
+      additionalProperties: false
+      type: object
+      required:
+      - label
+      - value
+      - unit
+      - page
+    Opinion:
+      properties:
+        id:
+          type: string
+        case_id:
+          type: string
+        visit_id:
+          type: string
+        patient_name:
+          type: string
+        doctor_name:
+          type: string
+        clinic:
+          type: string
+        specialist:
+          $ref: '#/components/schemas/Specialist'
+        question:
+          type: string
+        files:
+          items:
+            $ref: '#/components/schemas/OpinionFile'
+          type: array
+        payer:
+          type: string
+          enum:
+          - clinic
+          - patient
+        patient_fee:
+          type: string
+        status:
+          type: string
+          enum:
+          - pending
+          - declined
+          - review
+          - more_data
+          - conclusion
+          - in_person
+        accepted_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+        due_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+        notes:
+          items:
+            $ref: '#/components/schemas/OpinionNote'
+          type: array
+        version:
+          type: integer
+          default: 1
+      type: object
+      required:
+      - id
+      - case_id
+      - visit_id
+      - patient_name
+      - doctor_name
+      - clinic
+      - specialist
+      - question
+      - files
+      - payer
+      - patient_fee
+      - status
+    OpinionAnswer:
+      properties:
+        kind:
+          type: string
+          enum:
+          - conclusion
+          - more_data
+          - in_person
+        text:
+          type: string
+          maxLength: 4000
+          minLength: 1
+        version:
+          type: integer
+          minimum: 1.0
+      additionalProperties: false
+      type: object
+      required:
+      - kind
+      - text
+      - version
+    OpinionConsent:
+      properties:
+        accept:
+          type: boolean
+        accepted_fee:
+          anyOf:
+          - type: string
+          - type: 'null'
+      additionalProperties: false
+      type: object
+      required:
+      - accept
+    OpinionFile:
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        date:
+          type: string
+          format: date
+      type: object
+      required:
+      - id
+      - name
+      - date
+    OpinionNote:
+      properties:
+        kind:
+          type: string
+          enum:
+          - conclusion
+          - more_data
+          - in_person
+          - supplement
+        text:
+          type: string
+        at:
+          type: string
+          format: date-time
+      type: object
+      required:
+      - kind
+      - text
+      - at
+    OpinionSupplement:
+      properties:
+        text:
+          type: string
+          maxLength: 4000
+          minLength: 1
+        document_ids:
+          items:
+            type: string
+            maxLength: 160
+            minLength: 1
+            pattern: ^\S+$
+          type: array
+          maxItems: 5
+          default: []
+        version:
+          type: integer
+          minimum: 1.0
+      additionalProperties: false
+      type: object
+      required:
+      - text
+      - version
+    ReplyCheckIn:
+      properties:
+        text:
+          type: string
+          maxLength: 4000
+          minLength: 1
+      additionalProperties: false
+      type: object
+      required:
+      - text
+    RequestOpinion:
+      properties:
+        visit_id:
+          type: string
+          maxLength: 160
+          minLength: 1
+          pattern: ^\S+$
+        case_id:
+          anyOf:
+          - type: string
+            maxLength: 160
+            minLength: 1
+            pattern: ^\S+$
+          - type: 'null'
+        specialist_id:
+          type: string
+          maxLength: 160
+          minLength: 1
+          pattern: ^\S+$
+        question:
+          type: string
+          maxLength: 4000
+          minLength: 1
+        payer:
+          type: string
+          enum:
+          - clinic
+          - patient
+        document_ids:
+          items:
+            type: string
+            maxLength: 160
+            minLength: 1
+            pattern: ^\S+$
+          type: array
+          maxItems: 5
+          minItems: 1
+      additionalProperties: false
+      type: object
+      required:
+      - visit_id
+      - specialist_id
+      - question
+      - payer
+      - document_ids
+    ReviewDigitization:
+      properties:
+        study_date:
+          type: string
+          format: date
+        clinic:
+          type: string
+          maxLength: 160
+          minLength: 1
+        name:
+          type: string
+          maxLength: 160
+          minLength: 1
+        results:
+          items:
+            $ref: '#/components/schemas/Measurement'
+          type: array
+          maxItems: 100
+      additionalProperties: false
+      type: object
+      required:
+      - study_date
+      - clinic
+      - name
+      - results
+    ScheduleCheckIn:
+      properties:
+        text:
+          type: string
+          maxLength: 4000
+          minLength: 1
+        day:
+          anyOf:
+          - type: string
+            format: date
+          - type: 'null'
+        at:
+          type: string
+          format: time
+          default: 09:00:00
+      additionalProperties: false
+      type: object
+      required:
+      - text
+    ShareRecipient:
+      properties:
+        doctor_id:
+          type: string
+        doctor:
+          type: string
+        specialty:
+          type: string
+        clinic_id:
+          type: string
+        clinic:
+          type: string
+        branch_id:
+          type: string
+        branch:
+          type: string
+      type: object
+      required:
+      - doctor_id
+      - doctor
+      - specialty
+      - clinic_id
+      - clinic
+      - branch_id
+      - branch
+    Specialist:
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        specialty:
+          type: string
+        clinic_id:
+          type: string
+        clinic:
+          type: string
+        branch_id:
+          type: string
+        fee:
+          type: string
+        hours:
+          type: integer
+      type: object
+      required:
+      - id
+      - name
+      - specialty
+      - clinic_id
+      - clinic
+      - branch_id
+      - fee
+      - hours
   securitySchemes:
     HTTPBearer: {type: http, scheme: bearer}
   parameters:
@@ -4554,6 +6082,35 @@ components:
       in: path
       required: true
       schema: {type: string, minLength: 1, maxLength: 160, pattern: ^\S+$}
+    PathOpinionId:
+      name: opinion_id
+      in: path
+      required: true
+      schema:
+        type: string
+    PathPage:
+      name: page
+      in: path
+      required: true
+      schema:
+        type: integer
+    PathShareId:
+      name: share_id
+      in: path
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 160
+        pattern: ^\S+$
+    QueryPage:
+      name: page
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
   responses:
     AudioTooLarge:
       description: Размер аудио превышает 10 МиБ.

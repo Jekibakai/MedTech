@@ -1,9 +1,11 @@
+import { PatientSharing } from "./Sharing";
 import React, { useState } from "react";
 import { Platform, View } from "react-native";
-import * as DocumentPicker from "expo-document-picker";
+import { Timeline } from "./Digitization";
+import { pickFile, type Picked } from "./filePicker";
 import * as Sharing from "expo-sharing";
 import { File as DeviceFile, Paths } from "expo-file-system";
-import { ApiError, newKey } from "./api";
+import { newKey } from "./api";
 import { useAction, useApp, useLoad } from "./context";
 import { date, dayOffset, money, taskLabel, when } from "./format";
 import type { components } from "./api/schema";
@@ -13,30 +15,11 @@ import { Badge, Button, Card, Choice, ErrorLine, Group, Heading, Hint, Label, Li
 type Plan = components["schemas"]["Plan"];
 type Protocol = components["schemas"]["Protocol"];
 
-const LIMIT = 10 * 1024 * 1024;
 const id = (value: string) => encodeURIComponent(value);
 
 /* ───────────── Files shared by tasks, messages and records ───────────── */
 
-export type Picked = { name: string; bytes: Uint8Array; key: string };
-
-/** Pick one PDF / JPEG / PNG / HEIC up to 10 MiB. A new key is created per chosen file. */
-export async function pickFile(): Promise<Picked | null> {
-  const result = await DocumentPicker.getDocumentAsync({
-    type: ["application/pdf", "image/jpeg", "image/png", "image/heic", "image/heif"],
-    copyToCacheDirectory: true,
-    multiple: false,
-  });
-  if (result.canceled || !result.assets?.length) return null;
-  const asset = result.assets[0];
-  if (asset.size != null && asset.size > LIMIT) throw new ApiError(413, "file_too_large");
-  const bytes = Platform.OS === "web" && asset.file
-    ? new Uint8Array(await asset.file.arrayBuffer())
-    : await new DeviceFile(asset.uri).bytes();
-  if (!bytes.length) throw new ApiError(415, "unsupported_file_type");
-  if (bytes.length > LIMIT) throw new ApiError(413, "file_too_large");
-  return { name: asset.name || "file", bytes, key: newKey() };
-}
+export { pickFile, type Picked };
 
 function extension(bytes: Uint8Array, disposition: string | null) {
   const named = disposition?.match(/filename="[^"]*\.([A-Za-z0-9]{1,5})"/)?.[1];
@@ -53,8 +36,8 @@ const mime: Record<string, string> = { pdf: "application/pdf", jpg: "image/jpeg"
 export function useOpenDocument() {
   const { raw, role } = useApp();
   const action = useAction();
-  const open = (documentId: string, patientId?: string) => action.run(async () => {
-    const path = role === "doctor"
+  const open = (documentId: string, patientId?: string, opinionId?: string) => action.run(async () => {
+    const path = opinionId ? `/opinions/${id(opinionId)}/files/${id(documentId)}` : role === "doctor"
       ? `/doctor/patients/${id(patientId ?? "")}/documents/${id(documentId)}/download`
       : `/patient/documents/${id(documentId)}/download`;
     const response = await raw(path);
@@ -86,8 +69,8 @@ export function DocButton({ documentId, label, patientId }: { documentId: string
 }
 
 /** Choose existing documents of a branch or upload a new one. Removing from the draft keeps the file in MyDoc. */
-export function Attachments({ value, onChange, branchId, clinicId, max = 5, single = false }:
-  { value: Document[]; onChange: (docs: Document[]) => void; branchId: string; clinicId: string; max?: number; single?: boolean }) {
+export function Attachments({ value, onChange, branchId, clinicId, max = 5, single = false, allowed, exclude }:
+  { value: Document[]; onChange: (docs: Document[]) => void; branchId: string; clinicId: string; max?: number; single?: boolean; allowed?: string[]; exclude?: string[] }) {
   const { t, upload, branchId: current, clinicId: currentClinic, features, branch } = useApp();
   const [browse, setBrowse] = useState(false);
   const [pending, setPending] = useState<Picked | null>(null);
@@ -109,7 +92,7 @@ export function Attachments({ value, onChange, branchId, clinicId, max = 5, sing
     setPending(null);
     add(doc);
   });
-  const available = (docs.value ?? []).filter(d => d.branch_id === branchId && d.clinic_id === clinicId && !value.some(v => v.id === d.id));
+  const available = (docs.value ?? []).filter(d => d.branch_id === branchId && d.clinic_id === clinicId && (!allowed || allowed.includes(d.kind)) && !exclude?.includes(d.id) && !value.some(v => v.id === d.id));
   return <View style={{ gap: 10 }}>
     {value.map(doc => <Row key={doc.id} style={{ justifyContent: "space-between" }}>
       <View style={{ flex: 1 }}><Label style={{ fontWeight: "600" }}>{doc.name}</Label><Small>{date(doc.date)}</Small></View>
@@ -186,7 +169,11 @@ export function Records() {
       {section === "visits" && <Visits />}
       {section === "history" && <HistoryList />}
       {section === "analyses" && <Analyses />}
-      {section === "documents" && <Documents />}
+      {section === "documents" && <>
+        {features.includes("history") && <Button tone="secondary" icon="camera"
+          label={t("Оцифровать документы", "Құжаттарды цифрландыру")} onPress={() => setSection("history")} />}
+        <Documents />
+      </>}
     </>}
   </>;
 }
@@ -212,8 +199,9 @@ function HistoryList() {
   const { t, go } = useApp();
   const history = useLoad<Entry[]>("/patient/history");
   if (!history.value) return <State error={history.error} />;
-  if (!history.value.length) return <State empty={t("Опубликованных заключений пока нет.", "Жарияланған қорытындылар әзірге жоқ.")} />;
-  return <>{history.value.map(e => <EntryCard key={e.visit_id} entry={e} onPress={() => go({ name: "history", visitId: e.visit_id })} />)}</>;
+  return <Timeline entries={history.value}
+    renderVisit={e => <EntryCard entry={e} onPress={() => go({ name: "history", visitId: e.visit_id })} />}
+    renderOriginal={documentId => <DocButton documentId={documentId} label={t("Открыть файл целиком", "Толық файлды ашу")} />} />;
 }
 
 function Analyses() {
@@ -243,11 +231,13 @@ function Documents() {
   const { open, busy, error } = useOpenDocument();
   if (!docs.value) return <State error={docs.error} />;
   if (!docs.value.length) return <State empty={t("Документов нет.", "Құжаттар жоқ.")} />;
-  return <Card>
+  return <>
+    <PatientSharing documents={docs.value} />
+    <Card>
     <ErrorLine text={error} />
     {docs.value.map(d => <ListLink key={d.id} icon="file-text" label={d.name} sub={`${kindName(d.kind, t)} · ${date(d.date)}`}
       onPress={() => { if (!busy) void open(d.id) }} />)}
-  </Card>;
+  </Card></>;
 }
 
 /* ───────────── Patient: one visit ───────────── */
@@ -387,6 +377,9 @@ export function PatientChart({ patientId, visitId }: { patientId: string; visitI
   const history = [...c.history].sort((a, b) => (a.visit_id === visitId ? -1 : b.visit_id === visitId ? 1 : 0));
   return <>
     <Title>{c.name}</Title>
+    {features.includes("messages") && history.length > 0 && <Button tone="secondary" icon="users"
+      label={t("Запросить второе мнение", "Екінші пікір сұрау")}
+      onPress={() => go({ name: "consult", patientId, visitId: history[0].visit_id })} />}
     {visitId && <Button icon="clipboard" label={t("Открыть приём", "Қабылдауды ашу")} onPress={() => go({ name: "stage6" })} />}
     {mine.length > 0 && <Card>
       <Heading style={{ fontSize: 17 }}>{t("На контроле", "Бақылауда")}</Heading>
@@ -394,9 +387,10 @@ export function PatientChart({ patientId, visitId }: { patientId: string; visitI
         onPress={() => go({ name: "task", id: task.id })} />)}
     </Card>}
     <Heading>{t("История", "Тарих")}</Heading>
-    {history.length ? history.map(e => <EntryCard key={e.visit_id} entry={e} highlight={e.visit_id === visitId}
-      onPress={() => go({ name: "visit", id: e.visit_id })} />)
-      : <State empty={t("Опубликованных визитов нет.", "Жарияланған қабылдаулар жоқ.")} />}
+    <Timeline entries={history} patientId={patientId}
+      renderVisit={e => <EntryCard entry={e} highlight={e.visit_id === visitId}
+        onPress={() => go({ name: "visit", id: e.visit_id })} />}
+      renderOriginal={documentId => <DocButton documentId={documentId} patientId={patientId} label={t("Открыть файл целиком", "Толық файлды ашу")} />} />
     {c.analyses.length > 0 && <>
       <Heading>{t("Анализы", "Талдаулар")}</Heading>
       {c.analyses.map(a => <Card key={a.id}>

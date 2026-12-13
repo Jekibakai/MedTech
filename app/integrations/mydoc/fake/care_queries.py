@@ -12,7 +12,7 @@ from app.integrations.mydoc.client import (
 )
 from app.integrations.mydoc.models import Booking, RequestContext
 
-from . import patient
+from . import check_ins, patient
 from .care_store import Assignment, Participants, Thread
 from .doctor import PATIENT_NAMES, DoctorCabinet
 from .store import DemoStore
@@ -256,6 +256,7 @@ class CareQueries:
             can_reply=self.can_reply(thread),
             can_send_requested_file=self.requested_file(thread),
             can_open_chart=self.doctor and "chart" in self.features,
+            check_in=check_ins.view(self, task, thread) if task else None,
         )
 
     def cases(self, case_id: str | None) -> list[care.Case]:
@@ -291,7 +292,7 @@ class CareQueries:
                         )
                     }
                 )
-                if msg.event == "suggest_visit"
+                if msg.event in ("suggest_visit", "check_in")
                 else msg
                 for msg in page
             ]
@@ -378,6 +379,7 @@ class CareQueries:
             marked_at=task.marked_at,
             barrier=task.barrier,
             case_ids=ids,
+            check_in=check_ins.view(self, task),
             reviews=[
                 r.model_copy(update={"case_id": r.case_id if r.case_id in ids else None})
                 for r in task.reviews

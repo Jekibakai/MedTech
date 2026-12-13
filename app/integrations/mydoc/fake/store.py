@@ -28,6 +28,7 @@ from .doctor import DOCTOR_FEATURES, DOCTOR_PHONE, demo_doctors
 from .identity import IdentityStore
 from .patient import PATIENT_FEATURES, PATIENT_PHONE
 from .planner import PlannerStore
+from .sharing import ShareStore
 from .support_store import SupportStore
 from .uploads import StoredUpload
 from .voice_store import VoiceStore
@@ -87,6 +88,10 @@ def demo_slots() -> list[Slot]:
              _at(12, 18, 14, 0), 30, p(12000)),
         Slot("s-arai-1222-0900", "arai", "arai-center", "lab-arai", "arai-lab",
              _at(12, 22, 9, 0), 15, p(4500)),
+        Slot("s-arai-1222-1400", "arai", "arai-center", "lab-arai", "arai-lab",
+             _at(12, 22, 14, 0), 15, p(4500)),
+        Slot("s-arai-1222-1530", "arai", "arai-center", "lab-arai", "arai-lab",
+             _at(12, 22, 15, 30), 15, p(4500)),
         Slot("s-samal-1222-1030", "samal", "samal-main", "lab-samal", "samal-ecg",
              _at(12, 22, 10, 30), 15, p(3200)),
         Slot("s-samal-1222-1000", "samal", "samal-main", "lab-samal", "samal-lab",
@@ -96,6 +101,7 @@ def demo_slots() -> list[Slot]:
 
 @dataclass
 class DemoStore:
+    sharing: ShareStore = field(default_factory=ShareStore, repr=False)
     planner_state: PlannerStore = field(default_factory=PlannerStore, repr=False)
     voice: VoiceStore = field(default_factory=VoiceStore, repr=False)
     identity: IdentityStore = field(default_factory=IdentityStore, repr=False)
@@ -118,6 +124,7 @@ class DemoStore:
         default_factory=lambda: {
             PATIENT_PHONE: ("aliya", "aliya-demo"),
             DOCTOR_PHONE: ("dana", "dana-demo"),
+            "+77000000050": ("mira", "mira-demo"),
         },
         repr=False,
     )
@@ -130,6 +137,7 @@ class DemoStore:
                     "samal-main": PATIENT_FEATURES,
                 }
             },
+            "mira": {"doctor": {"samal-main": ("opinions", "shared_documents")}},
             "dana": {
                 "patient": {"arai-center": PATIENT_FEATURES, "samal-main": PATIENT_FEATURES},
                 "doctor": {"arai-center": (*DOCTOR_FEATURES, "clinic_settings", "clinic_reports")},

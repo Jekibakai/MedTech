@@ -98,6 +98,28 @@ async def follow_ups(
     return await FollowUpService(client, ctx).queue(queue)
 
 
+@doctor.post("/tasks/{task_id}/check-in", summary="Поручить Angime уточнить выполнение назначения")
+async def schedule_check_in(
+    task_id: care.Identifier,
+    body: care.ScheduleCheckIn,
+    ctx: Doctor,
+    client: MyDoc,
+    key: IdempotencyKey,
+) -> care.Receipt:
+    return await FollowUpService(client, ctx).execute(key, task_id, body)
+
+
+@patient.post("/cases/{case_id}/check-in", summary="Ответить Angime и подготовить вопрос врачу")
+async def reply_check_in(
+    case_id: care.Identifier,
+    body: care.ReplyCheckIn,
+    ctx: PatientChat,
+    client: MyDoc,
+    key: IdempotencyKey,
+) -> care.Receipt:
+    return await FollowUpService(client, ctx).execute(key, case_id, body)
+
+
 @doctor.get("/reviews", summary="Задачи с ожидающими проверки результатами")
 async def reviews(ctx: Doctor, client: MyDoc) -> list[care.Task]:
     tasks = await FollowUpService(client, ctx).queue("pending_review")

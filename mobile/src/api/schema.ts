@@ -1651,6 +1651,332 @@ export interface paths {
         patch: operations["update_patient_profile"];
         trace?: never;
     };
+    "/api/v1/opinions/specialists": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Доступные консультанты и тарифы */
+        get: operations["opinionSpecialists"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/opinions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Мои запросы второго мнения */
+        get: operations["opinions"];
+        put?: never;
+        /** Предложить пациенту консультацию */
+        post: operations["requestOpinion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/opinions/{opinion_id}/consent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Принять условия или отказаться */
+        post: operations["opinionConsent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/opinions/{opinion_id}/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ответ специалиста */
+        post: operations["answerOpinion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/opinions/{opinion_id}/supplement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Передать запрошенные сведения */
+        post: operations["supplementOpinion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/opinions/{opinion_id}/files/{document_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Открыть согласованный файл */
+        get: operations["opinionFile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/patient/digitizations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Patient List */
+        get: operations["patientDigitizations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/doctor/patients/{patient_id}/digitizations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Doctor List */
+        get: operations["chartDigitizations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/patient/digitizations/{document_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Extract */
+        post: operations["digitizeUpload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Review */
+        patch: operations["reviewDigitization"];
+        trace?: never;
+    };
+    "/api/v1/patient/digitizations/{document_id}/pages/{page}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Patient Page */
+        get: operations["patientSourcePage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/doctor/patients/{patient_id}/digitizations/{document_id}/pages/{page}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Chart Page */
+        get: operations["chartSourcePage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/patient/share-recipients": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Врачи, принимающие документы по QR */
+        get: operations["recipients_api_v1_patient_share_recipients_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/patient/document-shares": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Кому открыт доступ и кто смотрел документ */
+        get: operations["issued_shares_api_v1_patient_document_shares_get"];
+        put?: never;
+        /** Создать одноразовый QR для одного документа */
+        post: operations["create_share_api_v1_patient_document_shares_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/patient/document-shares/{share_id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Отозвать доступ */
+        post: operations["revoke_share_api_v1_patient_document_shares__share_id__revoke_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/doctor/document-shares/claim": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Активировать одноразовый QR получателя */
+        post: operations["claim_share_api_v1_doctor_document_shares_claim_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/doctor/document-shares": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Документы с действующим доступом */
+        get: operations["active_shares_api_v1_doctor_document_shares_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/doctor/document-shares/{share_id}/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Просмотреть страницу переданного документа */
+        get: operations["shared_page_api_v1_doctor_document_shares__share_id__content_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/patient/cases/{case_id}/check-in": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ответить Angime и подготовить вопрос врачу */
+        post: operations["reply_check_in_api_v1_patient_cases__case_id__check_in_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/doctor/tasks/{task_id}/check-in": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Поручить Angime уточнить выполнение назначения */
+        post: operations["schedule_check_in_api_v1_doctor_tasks__task_id__check_in_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1992,6 +2318,7 @@ export interface components {
             can_reply: boolean;
             can_send_requested_file: boolean;
             can_open_chart: boolean;
+            check_in?: components["schemas"]["CheckIn"] | null;
         };
         CaseAction: {
             /** @enum {string} */
@@ -2073,7 +2400,7 @@ export interface components {
         Message: {
             sequence: number;
             /** @enum {string} */
-            author: "patient" | "doctor";
+            author: "patient" | "doctor" | "angime";
             /** Format: date-time */
             sent_at: string;
             text?: string | null;
@@ -2086,7 +2413,7 @@ export interface components {
              * @default message
              * @enum {string}
              */
-            event: "message" | "submission" | "decision" | "request_documents" | "suggest_visit" | "resolve" | "take" | "voice";
+            event: "message" | "check_in" | "submission" | "decision" | "request_documents" | "suggest_visit" | "resolve" | "take" | "voice";
             review_id?: string | null;
             decision?: ("accepted" | "clarification") | null;
             service_id?: string | null;
@@ -2228,6 +2555,7 @@ export interface components {
             repeat_count: number;
             interval_days: number;
             occurrence: number;
+            check_in?: components["schemas"]["CheckIn"] | null;
         };
         /** @description Врач явно указывает назначение из публикации, срок и условия контроля. */
         TrackPrescription: {
@@ -2668,6 +2996,177 @@ export interface components {
             address?: string | null;
             language?: ("ru" | "kk") | null;
         };
+        CheckIn: {
+            /** Format: date-time */
+            scheduled_at: string;
+            text: string;
+            case_id?: string | null;
+            /** @default false */
+            cancelled: boolean;
+            reply?: string | null;
+            draft?: string | null;
+            preference?: ("morning" | "afternoon") | null;
+            question?: string | null;
+            service_id?: string | null;
+            slots?: components["schemas"]["CheckInSlot"][];
+            booking_id?: string | null;
+            booking_at?: string | null;
+            booking_status?: string | null;
+        };
+        CheckInSlot: {
+            id: string;
+            /** Format: date-time */
+            start: string;
+            price: string | null;
+        };
+        ClaimShare: {
+            token: string;
+        };
+        CreateShare: {
+            document_id: string;
+            doctor_id: string;
+            branch_id: string;
+            /**
+             * @default 30
+             * @enum {integer}
+             */
+            minutes: 15 | 30 | 60;
+        };
+        Digitization: {
+            document_id: string;
+            page_count: number;
+            study_date: string | null;
+            clinic: string | null;
+            name: string | null;
+            results: components["schemas"]["Measurement"][];
+            check: ("study_date" | "clinic" | "name" | "results" | "partial" | "unreadable")[];
+            reviewed: boolean;
+            duplicate_of: string | null;
+        };
+        DocumentShare: {
+            id: string;
+            recipient: components["schemas"]["ShareRecipient"];
+            patient_name: string;
+            clinic: string;
+            name: string;
+            /** Format: date */
+            date: string;
+            media_type: string;
+            /** @enum {string} */
+            status: "pending" | "active" | "expired" | "revoked";
+            /** Format: date-time */
+            expires_at: string;
+            claimed_at: string | null;
+            opened_at: string | null;
+            revoked_at: string | null;
+        };
+        IssuedShare: {
+            share: components["schemas"]["DocumentShare"];
+            token: string;
+        };
+        Measurement: {
+            label: string;
+            value: string;
+            unit: string;
+            page: number;
+        };
+        Opinion: {
+            id: string;
+            case_id: string;
+            visit_id: string;
+            patient_name: string;
+            doctor_name: string;
+            clinic: string;
+            specialist: components["schemas"]["Specialist"];
+            question: string;
+            files: components["schemas"]["OpinionFile"][];
+            /** @enum {string} */
+            payer: "clinic" | "patient";
+            patient_fee: string;
+            /** @enum {string} */
+            status: "pending" | "declined" | "review" | "more_data" | "conclusion" | "in_person";
+            accepted_at?: string | null;
+            due_at?: string | null;
+            notes?: components["schemas"]["OpinionNote"][];
+            /** @default 1 */
+            version: number;
+        };
+        OpinionAnswer: {
+            /** @enum {string} */
+            kind: "conclusion" | "more_data" | "in_person";
+            text: string;
+            version: number;
+        };
+        OpinionConsent: {
+            accept: boolean;
+            accepted_fee?: string | null;
+        };
+        OpinionFile: {
+            id: string;
+            name: string;
+            /** Format: date */
+            date: string;
+        };
+        OpinionNote: {
+            /** @enum {string} */
+            kind: "conclusion" | "more_data" | "in_person" | "supplement";
+            text: string;
+            /** Format: date-time */
+            at: string;
+        };
+        OpinionSupplement: {
+            text: string;
+            /** @default [] */
+            document_ids: string[];
+            version: number;
+        };
+        ReplyCheckIn: {
+            text: string;
+        };
+        RequestOpinion: {
+            visit_id: string;
+            case_id?: string | null;
+            specialist_id: string;
+            question: string;
+            /** @enum {string} */
+            payer: "clinic" | "patient";
+            document_ids: string[];
+        };
+        ReviewDigitization: {
+            /** Format: date */
+            study_date: string;
+            clinic: string;
+            name: string;
+            results: components["schemas"]["Measurement"][];
+        };
+        ScheduleCheckIn: {
+            text: string;
+            day?: string | null;
+            /**
+             * Format: time
+             * @default 09:00:00
+             */
+            at: string;
+        };
+        ShareRecipient: {
+            doctor_id: string;
+            doctor: string;
+            specialty: string;
+            clinic_id: string;
+            clinic: string;
+            branch_id: string;
+            branch: string;
+        };
+        Specialist: {
+            id: string;
+            name: string;
+            specialty: string;
+            clinic_id: string;
+            clinic: string;
+            branch_id: string;
+            fee: string;
+            hours: number;
+        };
     };
     responses: {
         /** @description Размер аудио превышает 10 МиБ. */
@@ -2915,6 +3414,10 @@ export interface components {
         ClinicQueryStart: string;
         ClinicQueryEnd: string;
         VoicePathAudioId: string;
+        PathOpinionId: string;
+        PathPage: number;
+        PathShareId: string;
+        QueryPage: number;
     };
     requestBodies: never;
     headers: never;
@@ -6618,6 +7121,819 @@ export interface operations {
             };
             401: components["responses"]["Expired"];
             403: components["responses"]["Denied"];
+            409: components["responses"]["CareConflict"];
+            422: components["responses"]["Validation"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    opinionSpecialists: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @example patient */
+                "X-Role": components["parameters"]["Role"];
+                /** @example arai */
+                "X-Clinic-Id": components["parameters"]["ClinicId"];
+                /** @example arai-center */
+                "X-Branch-Id": components["parameters"]["BranchId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Specialist"][];
+                };
+            };
+            401: components["responses"]["Expired"];
+            403: components["responses"]["Denied"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["CareConflict"];
+            422: components["responses"]["Validation"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    opinions: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @example patient */
+                "X-Role": components["parameters"]["Role"];
+                /** @example arai */
+                "X-Clinic-Id": components["parameters"]["ClinicId"];
+                /** @example arai-center */
+                "X-Branch-Id": components["parameters"]["BranchId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Opinion"][];
+                };
+            };
+            401: components["responses"]["Expired"];
+            403: components["responses"]["Denied"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["CareConflict"];
+            422: components["responses"]["Validation"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    requestOpinion: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Уникальный ключ одного действия. Сохраните при повторе. При изменении запроса используйте новый ключ (иначе 422). */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @example patient */
+                "X-Role": components["parameters"]["Role"];
+                /** @example arai */
+                "X-Clinic-Id": components["parameters"]["ClinicId"];
+                /** @example arai-center */
+                "X-Branch-Id": components["parameters"]["BranchId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RequestOpinion"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Opinion"];
+                };
+            };
+            401: components["responses"]["Expired"];
+            403: components["responses"]["Denied"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["CareConflict"];
+            422: components["responses"]["Validation"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    opinionConsent: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Уникальный ключ одного действия. Сохраните при повторе. При изменении запроса используйте новый ключ (иначе 422). */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @example patient */
+                "X-Role": components["parameters"]["Role"];
+                /** @example arai */
+                "X-Clinic-Id": components["parameters"]["ClinicId"];
+                /** @example arai-center */
+                "X-Branch-Id": components["parameters"]["BranchId"];
+            };
+            path: {
+                opinion_id: components["parameters"]["PathOpinionId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OpinionConsent"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Opinion"];
+                };
+            };
+            401: components["responses"]["Expired"];
+            403: components["responses"]["Denied"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["CareConflict"];
+            422: components["responses"]["Validation"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    answerOpinion: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Уникальный ключ одного действия. Сохраните при повторе. При изменении запроса используйте новый ключ (иначе 422). */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @example patient */
+                "X-Role": components["parameters"]["Role"];
+                /** @example arai */
+                "X-Clinic-Id": components["parameters"]["ClinicId"];
+                /** @example arai-center */
+                "X-Branch-Id": components["parameters"]["BranchId"];
+            };
+            path: {
+                opinion_id: components["parameters"]["PathOpinionId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OpinionAnswer"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Opinion"];
+                };
+            };
+            401: components["responses"]["Expired"];
+            403: components["responses"]["Denied"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["CareConflict"];
+            422: components["responses"]["Validation"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    supplementOpinion: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Уникальный ключ одного действия. Сохраните при повторе. При изменении запроса используйте новый ключ (иначе 422). */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @example patient */
+                "X-Role": components["parameters"]["Role"];
+                /** @example arai */
+                "X-Clinic-Id": components["parameters"]["ClinicId"];
+                /** @example arai-center */
+                "X-Branch-Id": components["parameters"]["BranchId"];
+            };
+            path: {
+                opinion_id: components["parameters"]["PathOpinionId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OpinionSupplement"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Opinion"];
+                };
+            };
+            401: components["responses"]["Expired"];
+            403: components["responses"]["Denied"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["CareConflict"];
+            422: components["responses"]["Validation"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    opinionFile: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @example patient */
+                "X-Role": components["parameters"]["Role"];
+                /** @example arai */
+                "X-Clinic-Id": components["parameters"]["ClinicId"];
+                /** @example arai-center */
+                "X-Branch-Id": components["parameters"]["BranchId"];
+            };
+            path: {
+                opinion_id: components["parameters"]["PathOpinionId"];
+                document_id: components["parameters"]["PatientDocumentId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            401: components["responses"]["Expired"];
+            403: components["responses"]["Denied"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["CareConflict"];
+            422: components["responses"]["Validation"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    patientDigitizations: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @example patient */
+                "X-Role": components["parameters"]["Role"];
+                /** @example arai */
+                "X-Clinic-Id": components["parameters"]["ClinicId"];
+                /** @example arai-center */
+                "X-Branch-Id": components["parameters"]["BranchId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Digitization"][];
+                };
+            };
+            401: components["responses"]["Expired"];
+            403: components["responses"]["Denied"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["CareConflict"];
+            422: components["responses"]["Validation"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    chartDigitizations: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @example patient */
+                "X-Role": components["parameters"]["Role"];
+                /** @example arai */
+                "X-Clinic-Id": components["parameters"]["ClinicId"];
+                /** @example arai-center */
+                "X-Branch-Id": components["parameters"]["BranchId"];
+            };
+            path: {
+                patient_id: components["parameters"]["ChartPatientId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Digitization"][];
+                };
+            };
+            401: components["responses"]["Expired"];
+            403: components["responses"]["Denied"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["CareConflict"];
+            422: components["responses"]["Validation"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    digitizeUpload: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @example patient */
+                "X-Role": components["parameters"]["Role"];
+                /** @example arai */
+                "X-Clinic-Id": components["parameters"]["ClinicId"];
+                /** @example arai-center */
+                "X-Branch-Id": components["parameters"]["BranchId"];
+            };
+            path: {
+                document_id: components["parameters"]["PatientDocumentId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Digitization"];
+                };
+            };
+            401: components["responses"]["Expired"];
+            403: components["responses"]["Denied"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["CareConflict"];
+            422: components["responses"]["Validation"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    reviewDigitization: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @example patient */
+                "X-Role": components["parameters"]["Role"];
+                /** @example arai */
+                "X-Clinic-Id": components["parameters"]["ClinicId"];
+                /** @example arai-center */
+                "X-Branch-Id": components["parameters"]["BranchId"];
+            };
+            path: {
+                document_id: components["parameters"]["PatientDocumentId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewDigitization"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Digitization"];
+                };
+            };
+            401: components["responses"]["Expired"];
+            403: components["responses"]["Denied"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["CareConflict"];
+            422: components["responses"]["Validation"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    patientSourcePage: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @example patient */
+                "X-Role": components["parameters"]["Role"];
+                /** @example arai */
+                "X-Clinic-Id": components["parameters"]["ClinicId"];
+                /** @example arai-center */
+                "X-Branch-Id": components["parameters"]["BranchId"];
+            };
+            path: {
+                document_id: components["parameters"]["PatientDocumentId"];
+                page: components["parameters"]["PathPage"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                    "image/png": string;
+                };
+            };
+            401: components["responses"]["Expired"];
+            403: components["responses"]["Denied"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["CareConflict"];
+            422: components["responses"]["Validation"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    chartSourcePage: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @example patient */
+                "X-Role": components["parameters"]["Role"];
+                /** @example arai */
+                "X-Clinic-Id": components["parameters"]["ClinicId"];
+                /** @example arai-center */
+                "X-Branch-Id": components["parameters"]["BranchId"];
+            };
+            path: {
+                patient_id: components["parameters"]["ChartPatientId"];
+                document_id: components["parameters"]["PatientDocumentId"];
+                page: components["parameters"]["PathPage"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                    "image/png": string;
+                };
+            };
+            401: components["responses"]["Expired"];
+            403: components["responses"]["Denied"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["CareConflict"];
+            422: components["responses"]["Validation"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    recipients_api_v1_patient_share_recipients_get: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @example patient */
+                "X-Role": components["parameters"]["Role"];
+                /** @example arai */
+                "X-Clinic-Id": components["parameters"]["ClinicId"];
+                /** @example arai-center */
+                "X-Branch-Id": components["parameters"]["BranchId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShareRecipient"][];
+                };
+            };
+            401: components["responses"]["Expired"];
+            403: components["responses"]["Denied"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["CareConflict"];
+            422: components["responses"]["Validation"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    issued_shares_api_v1_patient_document_shares_get: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @example patient */
+                "X-Role": components["parameters"]["Role"];
+                /** @example arai */
+                "X-Clinic-Id": components["parameters"]["ClinicId"];
+                /** @example arai-center */
+                "X-Branch-Id": components["parameters"]["BranchId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentShare"][];
+                };
+            };
+            401: components["responses"]["Expired"];
+            403: components["responses"]["Denied"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["CareConflict"];
+            422: components["responses"]["Validation"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    create_share_api_v1_patient_document_shares_post: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Уникальный ключ одного действия. Сохраните при повторе. При изменении запроса используйте новый ключ (иначе 422). */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @example patient */
+                "X-Role": components["parameters"]["Role"];
+                /** @example arai */
+                "X-Clinic-Id": components["parameters"]["ClinicId"];
+                /** @example arai-center */
+                "X-Branch-Id": components["parameters"]["BranchId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateShare"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IssuedShare"];
+                };
+            };
+            401: components["responses"]["Expired"];
+            403: components["responses"]["Denied"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["CareConflict"];
+            422: components["responses"]["Validation"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    revoke_share_api_v1_patient_document_shares__share_id__revoke_post: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @example patient */
+                "X-Role": components["parameters"]["Role"];
+                /** @example arai */
+                "X-Clinic-Id": components["parameters"]["ClinicId"];
+                /** @example arai-center */
+                "X-Branch-Id": components["parameters"]["BranchId"];
+            };
+            path: {
+                share_id: components["parameters"]["PathShareId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentShare"];
+                };
+            };
+            401: components["responses"]["Expired"];
+            403: components["responses"]["Denied"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["CareConflict"];
+            422: components["responses"]["Validation"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    claim_share_api_v1_doctor_document_shares_claim_post: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @example patient */
+                "X-Role": components["parameters"]["Role"];
+                /** @example arai */
+                "X-Clinic-Id": components["parameters"]["ClinicId"];
+                /** @example arai-center */
+                "X-Branch-Id": components["parameters"]["BranchId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClaimShare"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentShare"];
+                };
+            };
+            401: components["responses"]["Expired"];
+            403: components["responses"]["Denied"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["CareConflict"];
+            422: components["responses"]["Validation"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    active_shares_api_v1_doctor_document_shares_get: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @example patient */
+                "X-Role": components["parameters"]["Role"];
+                /** @example arai */
+                "X-Clinic-Id": components["parameters"]["ClinicId"];
+                /** @example arai-center */
+                "X-Branch-Id": components["parameters"]["BranchId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentShare"][];
+                };
+            };
+            401: components["responses"]["Expired"];
+            403: components["responses"]["Denied"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["CareConflict"];
+            422: components["responses"]["Validation"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    shared_page_api_v1_doctor_document_shares__share_id__content_get: {
+        parameters: {
+            query?: {
+                page?: components["parameters"]["QueryPage"];
+            };
+            header: {
+                /** @example patient */
+                "X-Role": components["parameters"]["Role"];
+                /** @example arai */
+                "X-Clinic-Id": components["parameters"]["ClinicId"];
+                /** @example arai-center */
+                "X-Branch-Id": components["parameters"]["BranchId"];
+            };
+            path: {
+                share_id: components["parameters"]["PathShareId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    "X-Page-Count"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": string;
+                    "image/jpeg": string;
+                    "text/plain": string;
+                };
+            };
+            401: components["responses"]["Expired"];
+            403: components["responses"]["Denied"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["CareConflict"];
+            422: components["responses"]["Validation"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    reply_check_in_api_v1_patient_cases__case_id__check_in_post: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Уникальный ключ одного действия. Сохраните при повторе. При изменении запроса используйте новый ключ (иначе 422). */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @example patient */
+                "X-Role": components["parameters"]["Role"];
+                /** @example arai */
+                "X-Clinic-Id": components["parameters"]["ClinicId"];
+                /** @example arai-center */
+                "X-Branch-Id": components["parameters"]["BranchId"];
+            };
+            path: {
+                case_id: components["parameters"]["CarePathCaseId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReplyCheckIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Receipt"];
+                };
+            };
+            401: components["responses"]["Expired"];
+            403: components["responses"]["Denied"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["CareConflict"];
+            422: components["responses"]["Validation"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    schedule_check_in_api_v1_doctor_tasks__task_id__check_in_post: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Уникальный ключ одного действия. Сохраните при повторе. При изменении запроса используйте новый ключ (иначе 422). */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @example patient */
+                "X-Role": components["parameters"]["Role"];
+                /** @example arai */
+                "X-Clinic-Id": components["parameters"]["ClinicId"];
+                /** @example arai-center */
+                "X-Branch-Id": components["parameters"]["BranchId"];
+            };
+            path: {
+                task_id: components["parameters"]["CarePathTaskId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScheduleCheckIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Receipt"];
+                };
+            };
+            401: components["responses"]["Expired"];
+            403: components["responses"]["Denied"];
+            404: components["responses"]["NotFound"];
             409: components["responses"]["CareConflict"];
             422: components["responses"]["Validation"];
             503: components["responses"]["Unavailable"];

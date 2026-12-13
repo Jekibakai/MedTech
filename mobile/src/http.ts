@@ -194,7 +194,7 @@ export class Client {
   post = async <T>(path: string, body?: unknown, key?: string): Promise<T> => {
     const init = json(body);
     const booking = path === "/patient/bookings/confirm";
-    const care = /^\/(patient|doctor)\/(cases(?:\/[^/]+\/(?:read|messages|actions|repeat-visits))?|tasks\/[^/]+\/(?:completion|barriers|submissions)|reviews\/[^/]+\/decision|visits\/[^/]+\/tasks)$/.test(path);
+    const care = /^\/(patient|doctor)\/(cases(?:\/[^/]+\/(?:read|messages|actions|repeat-visits|check-in))?|tasks\/[^/]+\/(?:completion|barriers|submissions|check-in)|reviews\/[^/]+\/decision|visits\/[^/]+\/tasks)$/.test(path);
     if (booking || care) {
       return this.commit(path,init,path+"\n"+init.body,booking ? "/patient/bookings/status" : "/"+this.role+"/operations/status",key);
     }

@@ -9,7 +9,10 @@ import { Context, feedback, useApp } from "./src/context";
 import { Card, Brand, Button, Choice, ErrorLine, Field, Group, Heading, Icon, IconButton, Label, ListLink, Row, Small, Title, colors, type IconName } from "./src/ui";
 import type { Access, Language, Page, Role, Scope } from "./src/types";
 import type { Session } from "./src/http";
+import { Consult, Opinions } from "./src/Opinions";
+import { DoctorSharing } from "./src/Sharing";
 import { Tasks, TaskDetails } from "./src/Tasks";
+import { CheckInNotice } from "./src/CheckIn";
 import { Messages, Thread, Ask } from "./src/Messages";
 import { Records, PatientChart, Schedule, VisitDetails, History } from "./src/Records";
 import { Slots, Confirm, Angime } from "./src/Booking";
@@ -62,6 +65,7 @@ function LoginScreen({kk,t,toggle,env,onLogin,exit}:{kk:boolean;t:Language;toggl
       <Small style={{textAlign:"center"}}>{t("Демо · только вымышленные данные","Демо · тек ойдан алынған деректер")}</Small>
       <Row><Button style={{flex:1}} tone="secondary" label={t("Алия · пациент","Әлия · пациент")} disabled={busy} onPress={()=>void login("patient","+77000000001","aliya-demo")}/>
         <Button style={{flex:1}} tone="secondary" label={t("Дана · врач","Дана · дәрігер")} disabled={busy} onPress={()=>void login("doctor","+77000000002","dana-demo")}/></Row>
+      <Button icon="heart" tone="secondary" label={t("Мира · кардиолог «Самал»","Мира · «Самал» кардиологы")} disabled={busy} onPress={()=>void login("doctor","+77000000050","mira-demo")}/>
     </View>}
     </>}
   </ScrollView>
@@ -73,6 +77,8 @@ function More() {
   return <>
     <Title>{t("Сервисы","Қызметтер")}</Title>
     <Card>
+      {features.includes("messages") && <ListLink icon="users" label={t("Второе мнение","Екінші пікір")} sub={t("Запросы и заключения специалистов","Маманға сұраулар және қорытындылар")} onPress={()=>go({name:"opinions"})}/>}
+      {!patient && features.includes("shared_documents") && <ListLink icon="maximize" label={t("Открыть по QR","QR арқылы ашу")} onPress={()=>go({name:"sharing"})}/>}
       {patient && features.includes("booking") && <ListLink label={t("Записаться","Қабылдауға жазылу")} icon="calendar" onPress={()=>go({name:"slots"})}/>}
       {patient && features.includes("booking") && features.includes("visits") && <ListLink label={t("За один приезд","Бір сапарда")} sub={t("Несколько процедур за день","Бір күнде бірнеше емшара")} icon="layers" onPress={()=>go({name:"stage4"})}/>}
       {patient && features.includes("chat") && <ListLink label="Angime" sub={t("Помощник по записи","Жазылу көмекшісі")} icon="zap" accent onPress={()=>go({name:"angime"})}/>}
@@ -86,8 +92,12 @@ function More() {
 }
 
 function Screen({page}:{page:Page}) {
+  const {features}=useApp();
   switch(page.name) {
-    case "plan":return <Tasks/>;
+    case "opinions":return <Opinions/>;
+    case "consult":return <Consult {...page}/>;
+    case "sharing":return <DoctorSharing/>;
+    case "plan":return features.includes("opinions")?<Opinions/>:<Tasks/>;
     case "results":return <Tasks reviewing/>;
     case "task":return <TaskDetails id={page.id} section={page.section}/>;
     case "messages":return <Messages/>;
@@ -154,7 +164,11 @@ function Shell({user,scope,initial,select,kk,t,toggle,env}:{user:Authorised;scop
     else select(target,next);
   };
   const patient=scope.role==="patient";
-  const tabs:{name:Page["name"];label:string;icon:IconName}[]=[
+  const tabs:{name:Page["name"];label:string;icon:IconName}[]=scope.features.includes("opinions")?[
+    {name:"plan",label:t("Консультации","Кеңестер"),icon:"users"},
+    {name:"sharing",label:t("Открыть по QR","QR арқылы ашу"),icon:"maximize"},
+    {name:"profile",label:t("Кабинет","Кабинет"),icon:"user"}
+  ]:[
     {name:"plan",label:patient?t("План","Жоспар"):t("Контроль","Бақылау"),icon:"check-square"},
     patient?{name:"records",label:t("Медкарта","Медкарта"),icon:"folder"}:
       {name:"results",label:t("Проверки","Тексеру"),icon:"file-text"},
@@ -171,6 +185,7 @@ function Shell({user,scope,initial,select,kk,t,toggle,env}:{user:Authorised;scop
       </Pressable>
       <Lang kk={kk} toggle={toggle}/><IconButton label={t("Обновить","Жаңарту")} icon="refresh-cw" onPress={refresh}/>
     </Row>
+    {patient && scope.features.includes("messages") && page.name !== "thread" && <CheckInNotice/>}
     <ScrollView style={{flex:1}} ref={scroll} keyboardShouldPersistTaps="handled" refreshControl={<RefreshControl onRefresh={refresh} refreshing={false}/>}
       contentContainerStyle={{padding:18,paddingBottom:32,gap:15}}>
       <ErrorLine text={error}/>

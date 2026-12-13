@@ -93,6 +93,8 @@ export function Confirm({ slotId, repeat, reschedule }: { slotId: string; repeat
   const { run, busy, error, setError } = useAction();
   const linking = useAction();
   useEffect(() => {
+    // After confirmation this slot is occupied by our own visit.
+    if (visit) return;
     let valid = true;
     get<Preview>(`/patient/slots/${id(slotId)}`).then(v => { if (valid) { setPreview(v); setLoadError("") } }).catch(e => {
       if (!valid) return;
@@ -100,7 +102,7 @@ export function Confirm({ slotId, repeat, reschedule }: { slotId: string; repeat
       else setLoadError(feedback(e, t));
     });
     return () => { valid = false };
-  }, [slotId, get, revision, t]);
+  }, [slotId, get, revision, t, visit]);
   const link = (target: Visit) => linking.run(async () => {
     if (!repeat) return;
     setLinkError("");

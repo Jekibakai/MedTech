@@ -8,6 +8,7 @@ from datetime import date, datetime, time
 from time import monotonic
 
 from app.domain import follow_up as care
+from app.domain.digitization import Digitization, ReviewDigitization
 from app.integrations.mydoc.client import (
     AccessDeniedError,
     InvalidCredentialsError,
@@ -36,12 +37,15 @@ from app.integrations.mydoc.models import (
 
 from . import finance, patient, uploads
 from .care_commands import CareCabinet
+from .check_ins import dispatch_due
 from .clinic_care import ClinicCareMixin
 from .doctor import DoctorCabinet, templates
 from .faults import mis_call
 from .identity import IdentityMixin
+from .opinions import OpinionsMixin
 from .patient import DEMO_VISITS
 from .planner import FakePlannerMixin
+from .sharing import SharingMixin
 from .store import ALMATY, DemoStore
 from .visit_support import VisitSupportMixin
 from .voice import VoiceMixin
@@ -50,7 +54,14 @@ CODE_TTL = 180
 
 
 class FakeMyDocClient(
-    IdentityMixin, VoiceMixin, FakePlannerMixin, VisitSupportMixin, ClinicCareMixin, DemoStore
+    SharingMixin,
+    OpinionsMixin,
+    IdentityMixin,
+    VoiceMixin,
+    FakePlannerMixin,
+    VisitSupportMixin,
+    ClinicCareMixin,
+    DemoStore,
 ):
     @classmethod
     def with_visits(cls) -> "FakeMyDocClient":
@@ -397,6 +408,20 @@ class FakeMyDocClient(
         raise NotImplementedError
 
     @mis_call
+    async def digitizations(self, ctx: RequestContext, patient_id: str) -> list[Digitization]:
+        return uploads.digitizations(self, ctx, patient_id)
+
+    @mis_call
+    async def save_digitization(self, ctx: RequestContext, draft: Digitization) -> Digitization:
+        return uploads.save_digitization(self, ctx, draft.document_id, draft)
+
+    @mis_call
+    async def review_digitization(
+        self, ctx: RequestContext, document_id: str, data: ReviewDigitization
+    ) -> Digitization:
+        return uploads.save_digitization(self, ctx, document_id, data)
+
+    @mis_call
     async def upload_status(self, ctx: RequestContext, idempotency_key: str) -> UploadResult:
         return uploads.status(self, ctx, idempotency_key)
 
@@ -523,6 +548,7 @@ class FakeMyDocClient(
 
     @mis_call
     async def care_tasks(self, ctx: RequestContext) -> list[care.Task]:
+        dispatch_due(self)
         return CareCabinet(self, ctx).tasks()
 
     @mis_call
@@ -537,6 +563,7 @@ class FakeMyDocClient(
 
     @mis_call
     async def care_cases(self, ctx: RequestContext, case_id: str | None) -> list[care.Case]:
+        dispatch_due(self)
         return CareCabinet(self, ctx).cases(case_id)
 
     @mis_call
