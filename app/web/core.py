@@ -76,6 +76,8 @@ class Workspace:
     def __init__(self, gateway, demo: bool):
         self.gateway = gateway
         self.demo = demo
+        # Extra HTTPS origin allowed to change state (PANEL_ORIGIN), empty - only the gateway.
+        self.panel_origin = ""
         self.sessions = Sessions(access_ttl=3600, refresh_ttl=3600)
         self.profiles = {}
         self.lock = asyncio.Lock()

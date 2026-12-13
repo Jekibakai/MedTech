@@ -130,7 +130,9 @@ async def dispatch(ws, req, path, call_next):
     login = path == "/web/session"
     if changing:
         origin = req.headers.get("origin", "")
-        if origin != f"{req.url.scheme}://{req.url.netloc}":
+        # The panel may sit on another host behind a rewrite proxy (Vercel -> Railway).
+        allowed = {f"{req.url.scheme}://{req.url.netloc}", ws.panel_origin} - {""}
+        if origin not in allowed:
             return reject(403, "origin")
         csrf = profile["csrf"] if profile else req.cookies.get(NONCE, "")
         if not csrf or req.headers.get("x-csrf-token") != csrf:
@@ -459,8 +461,9 @@ class WebMount(Mount):
         return Match.NONE, {}
 
 
-def install_web(gateway: FastAPI, demo: bool):
+def install_web(gateway: FastAPI, demo: bool, panel_origin: str = ""):
     ws = Workspace(gateway, demo)
+    ws.panel_origin = panel_origin
     gateway.router.routes.append(WebMount("/api/v1", app=create_api(ws)))
     gateway.mount("/assets", StaticFiles(directory=DIST / "assets", check_dir=False))
 

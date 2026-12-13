@@ -139,5 +139,7 @@ async def health() -> dict[str, str]:
 
 # Mount after the mobile routes so existing bearer clients retain their contract.
 app.state.web = install_web(
-    app, settings.web_demo if settings.web_demo is not None else settings.environment == "local"
+    app,
+    settings.web_demo if settings.web_demo is not None else settings.environment == "local",
+    panel_origin=settings.panel_origin,
 )
