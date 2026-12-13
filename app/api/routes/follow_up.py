@@ -14,6 +14,7 @@ router = APIRouter()
 patient = APIRouter(prefix="/patient", tags=["План лечения"])
 doctor = APIRouter(prefix="/doctor", tags=["Контроль лечения"])
 Patient = Annotated[RequestContext, Depends(require_role("patient", "care"))]
+PatientBooking = Annotated[RequestContext, Depends(require_role("patient", "booking"))]
 Doctor = Annotated[RequestContext, Depends(require_role("doctor", "care"))]
 PatientChat = Annotated[RequestContext, Depends(require_role("patient", "messages"))]
 DoctorChat = Annotated[RequestContext, Depends(require_role("doctor", "messages"))]
@@ -29,6 +30,17 @@ async def patient_plans(
 @patient.get("/tasks", summary="Задачи пациента, фильтр по дате срока")
 async def patient_tasks(ctx: Patient, client: MyDoc, day: date | None = None) -> list[care.Task]:
     return [t for t in await client.care_tasks(ctx) if day is None or t.due_date == day]
+
+
+@patient.get(
+    "/tasks/{task_id}/options",
+    operation_id="taskServiceOptions",
+    summary="Где сдать контрольный анализ в клинике контекста",
+)
+async def task_options(
+    task_id: care.Identifier, ctx: PatientBooking, client: MyDoc
+) -> list[care.ServiceOption]:
+    return await client.care_task_options(ctx, task_id)
 
 
 @patient.post("/tasks/{task_id}/completion", summary="Отметить выполнение")

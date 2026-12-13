@@ -1,52 +1,76 @@
+import { useQuery } from '@tanstack/react-query';
 import { router } from 'expo-router';
-import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { PATIENT_DEMO } from '@/config';
+import { api, unwrap } from '@/api/client';
 import { formatDate } from '@/domain/format';
-import { usePatient } from '@/patient/data';
-import { Attachments, type Attachment } from '@/patient/extra/Attachments';
-import { demoOrder, useDemoState } from '@/patient/extra/demo';
+import { pageHref } from '@/followup/Provider';
+import { clinicsWith, contextHeaders, usePatient } from '@/patient/data';
+import type { CareTask } from '@/patient/extra/care';
+import { QueryState } from '@/patient/ui';
 import { AppText, Button, Card, Notice, Screen } from '@/ui/components';
 
+/**
+ * Контрольный анализ (6.6): назначения с результатом из всех клиник пациента. Напоминания
+ * идут, пока результата нет; после подачи результата сервер их прекращает.
+ */
 export default function Repeat() {
   const { t } = useTranslation();
   const patient = usePatient();
-  const [details, setDetails] = useState(false);
-  const [attaching, setAttaching] = useState(false);
-  const [files, setFiles] = useState<Attachment[]>([]);
-  const [result, setResult] = useDemoState<Attachment | null>('repeat-result', null);
-
-  if (!patient.has('analyses')) return <Notice text={t('patient.noAccess')} />;
-  if (!PATIENT_DEMO) return <Screen><Notice text={t('extra.noOrder')} /></Screen>;
+  const clinics = clinicsWith(patient.options, 'care');
+  const tasks = useQuery({
+    queryKey: ['patient', patient.scope, 'control-tasks', clinics.map(c => c.clinicId).join(',')],
+    queryFn: async () => {
+      const lists = await Promise.all(clinics.map(c =>
+        unwrap(api.GET('/api/v1/patient/tasks', { params: { header: contextHeaders(c) } }))));
+      return lists.flat().filter(task => task.is_current && task.requires_result);
+    },
+    enabled: clinics.length > 0,
+  });
+  if (!clinics.length) return <Notice text={t('extra.noOrder')} />;
   return (
     <Screen>
-      <Notice text={t('extra.sampleData')} />
-      <Card>
-        <AppText variant="title">{t('extra.due', { date: formatDate(demoOrder.due) })}</AppText>
-        <AppText>{t('extra.doctorA')} · {t('extra.ordered', { date: formatDate(demoOrder.date) })}</AppText>
-        <Button variant="secondary" title={t('extra.order')} onPress={() => setDetails(!details)} />
-        {details && <AppText>{t('extra.orderText')}</AppText>}
-      </Card>
-      {result ? (
-        <Card>
-          <AppText>{result.name}</AppText>
-          <Notice text={t('extra.demoAttached')} />
-        </Card>
-      ) : attaching ? (
-        <>
-          <Notice text={t('extra.localOnly')} />
-          <Attachments files={files} onChange={setFiles} multiple={false} />
-          <Button title={t('extra.result')} disabled={!files.length} onPress={() => setResult(files[0])} />
-          <Button variant="secondary" title={t('common.back')} onPress={() => setAttaching(false)} />
-        </>
-      ) : (
+      <QueryState query={tasks} empty={t('extra.noOrder')} isEmpty={items => !items.length}>
+        {items => items.map(task => <ControlTask key={task.id} task={task} />)}
+      </QueryState>
+    </Screen>
+  );
+}
+
+/** Текст статуса: «результат получен» — только когда он действительно у врача. */
+function statusText(status: CareTask['status']) {
+  switch (status) {
+    case 'awaiting_result': return 'extra.markedNoResult';
+    case 'clarification': return 'extra.doctorAsks';
+    default: return 'extra.resultReceived';
+  }
+}
+
+function ControlTask({ task }: { task: CareTask }) {
+  const { t } = useTranslation();
+  const patient = usePatient();
+  const waiting = task.status === 'active';
+  const self = !patient.context.child;
+  return (
+    <Card>
+      <AppText variant="title">{t('extra.due', { date: formatDate(task.due_date) })}</AppText>
+      <AppText>{task.prescription}</AppText>
+      <AppText muted>{task.doctor_name} · {task.clinic_name} · {t('extra.ordered', { date: formatDate(task.published_at) })}</AppText>
+      {waiting ? (
         <>
           <Notice text={t('extra.missing')} />
-          <Button title={t('extra.chooseTime')} onPress={() => router.push('/patient/labs')} />
-          <Button variant="secondary" title={t('extra.result')} onPress={() => setAttaching(true)} />
+          {task.service_id && (
+            <Button title={t('extra.chooseTime')}
+              onPress={() => router.push({ pathname: '/patient/labs', params: { task: task.id, due: task.due_date } })} />
+          )}
+          {self && (
+            <Button variant="secondary" title={t('extra.result')}
+              onPress={() => router.push(pageHref('patient', { name: 'task', id: task.id }))} />
+          )}
         </>
+      ) : (
+        <Notice text={t(statusText(task.status))} />
       )}
-    </Screen>
+    </Card>
   );
 }

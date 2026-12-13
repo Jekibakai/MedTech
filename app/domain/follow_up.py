@@ -387,6 +387,7 @@ class Case(Source):
 
 class ServiceOption(BaseModel):
     clinic_id: str
+    clinic: str
     branch_id: str
     branch: str
     address: str

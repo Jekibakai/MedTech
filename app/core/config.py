@@ -84,6 +84,9 @@ class Settings(BaseSettings):
     mydoc_fake_show_codes: bool = False
     mydoc_fake_contact_policies: dict[str, ContactPolicy] = {}
 
+    # --- Лист ожидания (6.3): сколько минут пациент может ответить на предложение ---
+    waitlist_offer_ttl_minutes: int = Field(default=30, ge=1, le=1440)
+
     # --- LLM: агент записи, черновик протокола, сводки (OpenAI-совместимый Responses API) ---
     llm_api_key: SecretStr | None = None
     llm_base_url: str | None = None  # None — api.openai.com

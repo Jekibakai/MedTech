@@ -29,6 +29,10 @@ export function useScope(): Scope | null {
   const session = useSession();
   if (session.status !== "signedIn" || !session.context) return null;
   const selected = session.context;
+  if (selected.child) {
+    const { branch, clinicName } = selected.child;
+    return { role: "patient", clinicId: branch.clinic_id, clinic: clinicName, branchId: branch.id, branch: branch.name, features: branch.features };
+  }
   return scopes(session.access).find(s => sameScope(s, { ...selected, clinic: "", branch: "", features: [] })) ?? null;
 }
 
@@ -67,6 +71,8 @@ export function FollowupProvider({ scope, children }: { scope: Scope; children: 
 
   const openIn = useCallback((clinicId: string, branchId: string, page: Page) => {
     if (session.status !== "signedIn") return;
+    // Профиль ребёнка не переключаем молча на свой: смена профиля — только на экране «Семья».
+    if (session.context?.child) { if (scope.clinicId === clinicId && scope.branchId === branchId) go(page); return; }
     const target = scopes(session.access).find(s => s.role === scope.role && s.clinicId === clinicId && s.branchId === branchId);
     if (!target) { refresh(); return; }
     if (sameScope(scope, target)) { go(page); return; }

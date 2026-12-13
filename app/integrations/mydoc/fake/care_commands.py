@@ -14,6 +14,7 @@ from app.integrations.mydoc.models import Booking
 from . import check_ins, patient
 from .care_revisions import CareRevisions
 from .care_store import Assignment, Operation, Participants, Thread
+from .store import SERVICE_CODES
 
 
 class CareCabinet(CareRevisions):
@@ -127,7 +128,34 @@ class CareCabinet(CareRevisions):
         """Только подтверждённый ID услуги. Совпадение названий не даёт замену."""
         if "booking" not in self.features or not task.prescription.service_id:
             return []
+        return self.service_options({task.prescription.service_id})
+
+    def control_options(self, task_id: str) -> list[care.ServiceOption]:
+        """Контрольный анализ (6.6): варианты в клинике контекста, нужны `care` и `booking`.
+
+        Назначение может быть из другой клиники: из него берётся только услуга. Замена услуги —
+        только по коду каталога МИС (`SERVICE_CODES`), не по совпадению названий.
+        """
+        self.require("care", "booking")
+        task = self.data.tasks.get(task_id)
+        if not task or task.participants.patient != self.ctx.user_id or self.doctor:
+            raise NotFoundError
+        protocol = self.store.protocols.get(task.visit_id)
+        if not protocol or protocol["status"] != "published" or not self.current(task):
+            raise StateConflictError
         service_id = task.prescription.service_id
+        if not service_id or not task.prescription.requires_result or task.status != "active":
+            return []
+        code = SERVICE_CODES.get(service_id)
+        same = {
+            s.id
+            for s in self.store.services
+            if s.clinic_id == self.ctx.clinic_id
+            and (s.id == service_id or (code is not None and SERVICE_CODES.get(s.id) == code))
+        }
+        return self.service_options(same)
+
+    def service_options(self, service_ids: set[str]) -> list[care.ServiceOption]:
         options = []
         for clinic in self.store.clinics:
             if clinic.id != self.ctx.clinic_id:
@@ -135,33 +163,33 @@ class CareCabinet(CareRevisions):
             for branch in clinic.branches:
                 if "booking" not in self.grants.get(branch.id, ()):
                     continue
-                slots = sorted(
-                    (
-                        s
-                        for s in self.store.slots
-                        if s.service_id == service_id
-                        and s.branch_id == branch.id
-                        and s.clinic_id == clinic.id
-                        and s.start > self.now
-                        and s.id not in self.store.taken
-                    ),
-                    key=lambda s: s.start,
-                )
-                if not slots:
-                    continue
-                for price in dict.fromkeys(s.price for s in slots):
-                    options.append(
-                        care.ServiceOption(
-                            clinic_id=clinic.id,
-                            branch_id=branch.id,
-                            branch=branch.name,
-                            address=branch.address,
-                            service_id=service_id,
-                            price=str(price) if price is not None else None,
-                            slot_ids=[s.id for s in slots if s.price == price],
-                            starts=[s.start for s in slots if s.price == price],
-                        )
+                for service_id in sorted(service_ids):
+                    slots = sorted(
+                        (
+                            s
+                            for s in self.store.slots
+                            if s.service_id == service_id
+                            and s.branch_id == branch.id
+                            and s.clinic_id == clinic.id
+                            and s.start > self.now
+                            and s.id not in self.store.taken
+                        ),
+                        key=lambda s: s.start,
                     )
+                    for price in dict.fromkeys(s.price for s in slots):
+                        options.append(
+                            care.ServiceOption(
+                                clinic_id=clinic.id,
+                                clinic=clinic.name,
+                                branch_id=branch.id,
+                                branch=branch.name,
+                                address=branch.address,
+                                service_id=service_id,
+                                price=str(price) if price is not None else None,
+                                slot_ids=[s.id for s in slots if s.price == price],
+                                starts=[s.start for s in slots if s.price == price],
+                            )
+                        )
         return options
 
     def barrier(self, task: Assignment, cmd: care.ReportBarrier) -> care.Receipt:
