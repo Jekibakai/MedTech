@@ -1,0 +1,67 @@
+"""Учётка клиники MD входит на сайт в демо-режиме через MyDoc шлюза и не видит демо-функций."""
+
+from asyncio import Runner
+
+from fastapi import FastAPI
+from httpx import ASGITransport, AsyncClient
+
+from app.integrations.mydoc.client import InvalidCredentialsError
+from app.integrations.mydoc.fake import FakeMyDocClient
+from app.integrations.mydoc.models import Access, BranchAccess, ClinicAccess, RoleAccess
+from app.web.api import install_web
+from tests.web_support import ORIGIN
+
+PHONE, PASSWORD = "+77009990000", "md-clinic-pass"
+
+
+class ClinicMyDoc(FakeMyDocClient):
+    """MyDoc шлюза с одной учёткой пациента клиники md."""
+
+    async def authenticate(self, role, phone, password):
+        if (role, phone, password) != ("patient", PHONE, PASSWORD):
+            raise InvalidCredentialsError
+        return "md-patient-1"
+
+    async def access(self, user_id):
+        branch = BranchAccess("md-2", "md", "Первый филиал", "ул. Тестовая, 1", ("booking",))
+        clinic = ClinicAccess("md", "MD", (branch,))
+        return Access(user_id, (RoleAccess("patient", (clinic,)),))
+
+
+def test_clinic_account_signs_in_beside_demo_profiles():
+    app = FastAPI()
+    app.state.mydoc = ClinicMyDoc()
+    install_web(app, True)
+    with Runner() as runner:
+        http = AsyncClient(transport=ASGITransport(app=app), base_url=ORIGIN)
+        try:
+
+            def call(method, path, headers=None, **kwargs):
+                return runner.run(http.request(method, "/api/v1" + path, headers=headers, **kwargs))
+
+            csrf = call("GET", "/web/session").json()["csrf"]
+            head = {"Origin": ORIGIN, "X-CSRF-Token": csrf, "Idempotency-Key": "k1"}
+            wrong = {"login": PHONE, "role": "patient", "password": "nope"}
+            assert call("POST", "/web/session", head, json=wrong).status_code == 401
+
+            body = {"login": PHONE, "role": "patient", "password": PASSWORD}
+            session = call("POST", "/web/session", head, json=body)
+            assert session.status_code == 200, session.text
+            data = session.json()
+            assert data["demo"] is False and data["now"] is None
+            assert [(o["clinic"], o["features"]) for o in data["options"]] == [("md", [])]
+
+            head = {
+                "Origin": ORIGIN,
+                "X-CSRF-Token": data["csrf"],
+                "X-Web-Context": data["context"],
+                "Idempotency-Key": "k2",
+            }
+            features = call("GET", "/web/capabilities", head).json()["features"]
+            assert set(features.values()) == {"unavailable"}
+            # Демо-функции и демо-управление закрыты для настоящей учётки.
+            lab = {"branch_id": "md-2", "service_id": "arai-lab", "day": "2026-12-22"}
+            assert call("POST", "/patient/lab-options", head, json=lab).status_code == 403
+            assert call("POST", "/web/demo/reset", head, json={}).status_code == 403
+        finally:
+            runner.run(http.aclose())

@@ -20,7 +20,7 @@ services:
       - key: MYDOC_BASE_URL
         value: https://api.my-doc.kz/api/
       - key: MYDOC_MIN_INTERVAL_SECONDS
-        value: "1.0"
+        value: "2.0"
       - key: MYDOC_API_KEY
         sync: false
       - key: MYDOC_ACCOUNTS

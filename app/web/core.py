@@ -83,7 +83,12 @@ class Workspace:
         self.db = sqlite3.connect(":memory:", check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         self.db.executescript((Path(__file__).parent / "migrations/001_up.sql").read_text())
-        self.client = fixtures() if demo else gateway.state.mydoc
+        # MyDoc of the gateway: real clinic accounts (clinic md) sign in here even in demo mode.
+        self.live = getattr(gateway.state, "mydoc", None)
+        self.client = fixtures() if demo else self.live
+
+    def mis(self, live: bool):
+        return self.live if live else self.client
 
     def reset(self):
         self.client = fixtures()
@@ -102,10 +107,11 @@ class Context:
     key: str
     data: dict
     features: list[str]
+    live: bool = False
 
     @property
     def client(self) -> FakeMyDocClient:
-        return self.workspace.client
+        return self.workspace.mis(self.live)
 
     @property
     def now(self) -> datetime:

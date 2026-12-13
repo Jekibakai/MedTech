@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field, SecretStr
 from starlette.routing import Match, Mount
 
 from app.api.errors import ERRORS, error
-from app.integrations.mydoc.client import MyDocError
+from app.integrations.mydoc.client import InvalidCredentialsError, MyDocError
 from app.services.auth import SessionExpired, select_context
 from app.web.core import FEATURES, PHONES, STAFF, Context, Web, Workspace, require
 
@@ -42,8 +42,9 @@ class Selection(BaseModel):
     branch: str
 
 
-async def choices(ws, user):
-    if ws.demo and user in STAFF:
+async def choices(ws, user, live=False):
+    demo = ws.demo and not live
+    if demo and user in STAFF:
         return [
             dict(
                 role=user,
@@ -55,13 +56,13 @@ async def choices(ws, user):
             )
         ]
     result = []
-    for grant in (await ws.client.access(user)).roles:
+    for grant in (await ws.mis(live).access(user)).roles:
         for clinic in grant.clinics:
-            if not ws.demo and clinic.id != "md":
+            if not demo and clinic.id != "md":
                 continue
             for branch in clinic.branches:
                 features = {}
-                if ws.demo and branch.id == "arai-center":
+                if demo and branch.id == "arai-center":
                     features = FEATURES.get(grant.role, {})
                 result.append(
                     dict(
@@ -76,13 +77,19 @@ async def choices(ws, user):
     return result
 
 
+def is_live(ws, profile):
+    """Real MyDoc session: the whole site without demo, or a clinic account in demo mode."""
+    return not ws.demo or bool(profile and profile.get("live"))
+
+
 def view(ws, user, profile, options):
+    demo = not is_live(ws, profile)
     return {
         "user": user,
-        "demo": ws.demo,
+        "demo": demo,
         "options": options,
         **profile,
-        "now": ws.client.now.isoformat() if ws.demo else None,
+        "now": ws.client.now.isoformat() if demo else None,
     }
 
 
@@ -140,7 +147,8 @@ async def dispatch(ws, req, path, call_next):
         return reject(401, "expired")
     if login and req.method == "DELETE":
         return await call_next(req)
-    options = await choices(ws, user)
+    live = is_live(ws, profile)
+    options = await choices(ws, user, live)
     req.state.options = options
     req.state.profile = profile
     req.state.user = user
@@ -158,7 +166,7 @@ async def dispatch(ws, req, path, call_next):
     role, clinic, branch = opt["role"], opt["clinic"], opt["branch"]
     if not path.startswith("/web/") and module(path) not in opt["features"]:
         return reject(403, "unavailable")
-    if not ws.demo and path not in {"/web/capabilities", "/web/overview"}:
+    if live and path not in {"/web/capabilities", "/web/overview"}:
         return reject(403, "unavailable")
     key = req.headers.get("idempotency-key", "")
     scope = (user, role, clinic, branch)
@@ -190,10 +198,10 @@ async def dispatch(ws, req, path, call_next):
             "SELECT module,payload FROM workflow WHERE clinic=? AND branch=?", (clinic, branch)
         )
     }
-    ctx = Context(ws, *scope, key, state, opt["features"])
+    ctx = Context(ws, *scope, key, state, opt["features"], live)
     req.state.ctx = ctx
     response = await call_next(req)
-    if not ws.demo:
+    if live:
         return response
     status = response.status_code
     if status < 300 or status == 409:
@@ -275,13 +283,23 @@ def create_api(ws):
                 password.encode(), f"{body.role}-demo".encode()
             ):
                 raise HTTPException(401, "credentials")
-            user = body.role
-        elif body.role in ("patient", "doctor") and ws.client:
-            phone = PHONES.get(body.login, body.login) if ws.demo else body.login
-            user = await ws.client.authenticate(body.role, phone, password)
+            user, live = body.role, False
+        elif body.role in ("patient", "doctor"):
+            user, live = None, not ws.demo
+            if ws.demo:
+                try:
+                    phone = PHONES.get(body.login, body.login)
+                    user = await ws.client.authenticate(body.role, phone, password)
+                except InvalidCredentialsError:
+                    # Not a demo profile: try the clinic account in MyDoc (clinic md).
+                    live = True
+            if live:
+                if ws.live is None:
+                    raise HTTPException(401, "credentials")
+                user = await ws.live.authenticate(body.role, body.login, password)
         else:
             raise HTTPException(401, "credentials")
-        options = await choices(ws, user)
+        options = await choices(ws, user, live)
         selected = next((v for v in options if v["role"] == body.role), None)
         if not selected:
             raise HTTPException(403, "forbidden")
@@ -297,6 +315,7 @@ def create_api(ws):
             "csrf": secrets.token_urlsafe(),
             "context": secrets.token_urlsafe(),
             **{k: selected[k] for k in ("role", "clinic", "branch")},
+            "live": live,
         }
         for expired in list(ws.profiles):
             try:
@@ -334,7 +353,7 @@ def create_api(ws):
             "integrations": {
                 "reserve": False,
                 "external_messages": False,
-                "payments": "demo" if ws.demo else "unavailable",
+                "payments": "unavailable" if ctx.live else "demo",
             },
         }
 

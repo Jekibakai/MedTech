@@ -125,8 +125,10 @@ EXPO_PUBLIC_API_URL=https://<шлюз> npx expo start --tunnel   # iOS и Androi
 npm run typecheck && npm test
 ```
 
-APK для Android: в `mobile/eas.json` укажите адрес шлюза в профиле `preview`, затем
-`npx eas-cli build -p android --profile preview` и загрузите APK в GitHub Releases.
+APK для Android: задайте HTTPS-адрес шлюза для профиля `preview`
+(`npx eas-cli env:create --environment preview --name EXPO_PUBLIC_API_URL --value https://<шлюз>
+--visibility plaintext`), затем `npx eas-cli build -p android --profile preview` и загрузите APK в
+GitHub Releases. Без адреса сборка остановится на проверке `scripts/check-preview.cjs`.
 
 ### Отличия платформ
 
@@ -134,6 +136,31 @@ APK для Android: в `mobile/eas.json` укажите адрес шлюза в
   Expo Go.
 - Токены сессии хранятся в Keychain (iOS) и Keystore (Android) через `expo-secure-store`.
 - Push нет на обеих платформах (см. «Ограничения»).
+
+### Веб-кабинет (дополнительно)
+
+Сайт с кабинетами пациента, врача, регистратора, руководителя и помощника по отдельному ТЗ
+веб-версии (функции W01–W07: готовность анализа к приёму, распределение свободного времени,
+проверка прошлых анализов, спрос без записи, переносы при отсутствии врача, помощь близкого,
+договорённости на приёме, поездка в несколько филиалов). Работает через тот же шлюз:
+
+```bash
+cd web && npm ci && npm run build && cd .. && uv run uvicorn main:app   # http://127.0.0.1:8000/login
+```
+
+Функции W01–W07 работают на демо-клинике «Арай» (кнопки демо-профилей на экране входа).
+Учётки клиники MD входят «По паролю» и видят свои визиты из MyDoc. Подробности и ограничения —
+[`docs/web.md`](docs/web.md). В Docker-образ сайт пока не входит.
+
+## Сторонние библиотеки
+
+| Часть | Библиотеки |
+|---|---|
+| Шлюз (Python 3.12) | FastAPI, Uvicorn, Pydantic Settings, HTTPX (клиент API MyDoc), structlog (логи без ПДн), OpenAI SDK (OpenAI-совместимый LLM для Angime), tzdata. Разработка: pytest, pytest-asyncio, Ruff, PyYAML |
+| Мобильное (Expo SDK 58) | React Native, Expo Router, expo-secure-store (токены в Keychain/Keystore), expo-camera, expo-image-picker, expo-document-picker, expo-file-system, expo-sharing, expo-print, expo-audio, expo-localization, TanStack Query, i18next / react-i18next, openapi-fetch (+ openapi-typescript для типов), react-native-svg, react-native-qrcode-svg, jsQR, react-native-reanimated, gesture-handler, screens, safe-area-context, NetInfo |
+| Веб-кабинет | React 19, Vite, lucide-react (иконки), шрифт Manrope (@fontsource) |
+| Сервер | Docker, Caddy (локальный HTTPS), Render (хостинг) |
+| Внешние сервисы | API MyDoc v1.1; по ключам из `.env`: Groq Whisper (расшифровка речи), LLM для Angime. Green API (WhatsApp) предусмотрен, но не подключён |
 
 ## Как внедрить в клинику
 
