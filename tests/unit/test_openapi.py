@@ -34,7 +34,7 @@ def without_metadata(node):
 
 
 def test_live_operations_match_contract():
-    spec = yaml.safe_load(CONTRACT.read_text())
+    spec = yaml.safe_load(CONTRACT.read_text(encoding="utf-8"))
     runtime = app.openapi()
     assert {(path, method) for path, methods in runtime["paths"].items() for method in methods} == {
         (path, method)
@@ -65,7 +65,7 @@ def test_live_operations_match_contract():
 
 
 def test_contract_references_resolve():
-    spec = yaml.safe_load(CONTRACT.read_text())
+    spec = yaml.safe_load(CONTRACT.read_text(encoding="utf-8"))
 
     def check(node):
         if isinstance(node, dict):

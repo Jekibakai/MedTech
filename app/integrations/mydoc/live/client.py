@@ -61,7 +61,8 @@ from .http import MyDocApiError, MyDocHttp
 log = logging.getLogger(__name__)
 
 CLINIC = "md"
-PATIENT_FEATURES = ("booking", "visits", "history", "documents")
+# "chat" — Angime (7.2): чат только читает расписание; запись создаёт кнопка через "booking".
+PATIENT_FEATURES = ("booking", "visits", "history", "documents", "chat")
 DOCTOR_FEATURES = ("schedule", "visit_status", "chart", "protocols")
 # Статусы /journal → статусы визита шлюза.
 STATUSES = {1: "created", 2: "arrived", 3: "no_show", 4: "confirmed", 5: "confirmed"}
@@ -360,6 +361,14 @@ class LiveMyDocClient(FakeMyDocClient):
         self._remember_doctor(doctor)
         return doctor
 
+    async def _branch_service(self, branch: int, service_num: int) -> Service:
+        """Услуга с ценой своего филиала: в филиалах MD цена одной услуги может отличаться."""
+        service_id = f"md-s-{service_num}"
+        for service in await self._branch_services(branch):
+            if service.id == service_id:
+                return service
+        return await self.get_service(service_id)
+
     async def get_service(self, service_id: str) -> Service:
         if not service_id.startswith("md-s-"):
             return await super().get_service(service_id)
@@ -487,18 +496,45 @@ class LiveMyDocClient(FakeMyDocClient):
         branch_id: str | None = None,
         doctor_id: str | None = None,
     ) -> list[Slot]:
+        demo: list[Slot] = []
         if clinic_id != CLINIC:
-            return await super().free_slots(
+            demo = await super().free_slots(
                 query=query, day_from=day_from, day_to=day_to, time_from=time_from,
                 time_to=time_to, clinic_id=clinic_id, branch_id=branch_id, doctor_id=doctor_id,
             )  # fmt: skip
-        # Альтернативы при занятом слоте: та же услуга, ближайшие дни, до пяти вариантов.
+            if clinic_id is not None:
+                return demo
+        # Без клиники (поиск Angime, 7.2) — демо-клиники и MD вместе.
+        try:
+            live = await self._live_free_slots(
+                query, day_from, day_to, time_from, time_to, branch_id, doctor_id
+            )
+        except (UnavailableError, MyDocApiError):
+            if clinic_id == CLINIC:
+                raise
+            log.warning("mydoc: поиск окон MD недоступен, показаны только демо-клиники")
+            live = []
+        return sorted(demo + live, key=lambda s: s.start)
+
+    async def _live_free_slots(
+        self,
+        query: str,
+        day_from: date,
+        day_to: date,
+        time_from: time | None,
+        time_to: time | None,
+        branch_id: str | None,
+        doctor_id: str | None,
+    ) -> list[Slot]:
+        # Альтернативы при занятом слоте и поиск Angime: ближайшие окна, до пяти вариантов.
         await self._ensure()
+        words = query.casefold().split()
         branches = [_branch_id(branch_id)] if branch_id else list(self.live_branches)
         found: list[Slot] = []
         for branch in branches:
             for service in await self._branch_services(branch):
-                if query and service.name.casefold() != query.casefold():
+                # Как в демо-МИС: подходит услуга, где есть хоть одно слово запроса.
+                if words and not any(w in service.name.casefold() for w in words):
                     continue
                 staff = await self._staff(branch, _num(service.id, "md-s-"))
                 for doctor in staff:
@@ -528,7 +564,7 @@ class LiveMyDocClient(FakeMyDocClient):
         )
         if branch not in self.live_branches:
             raise NotFoundError(slot_id)
-        service = await self.get_service(f"md-s-{service_num}")
+        service = await self._branch_service(branch, service_num)
         slot = Slot(slot_id, CLINIC, _branch(branch), f"md-u-{staff}", service.id, start,
                     service.duration_minutes, service.price)  # fmt: skip
         return branch, staff, service_num, start, slot
@@ -537,10 +573,10 @@ class LiveMyDocClient(FakeMyDocClient):
         if not slot_id.startswith("md-slot-"):
             return await super().get_slot(slot_id)
         await self._ensure()
-        branch, staff, service_num, start, slot = await self._parse_slot(slot_id)
+        branch, staff, service_num, start, _ = await self._parse_slot(slot_id)
         # Перед подтверждением — свежие окна МИС, без кэша (CLAUDE.md, правило 4).
         data = await self._windows(branch, service_num, staff, start.date(), fresh=True)
-        service = await self.get_service(slot.service_id)
+        service = await self._branch_service(branch, service_num)
         return next((s for s in self._cut(data, branch, service, staff) if s.id == slot_id), None)
 
     async def patient_slot(self, ctx: RequestContext, slot_id: str) -> Slot:

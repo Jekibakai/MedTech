@@ -337,3 +337,72 @@ def test_rate_limit_spaces_requests():
 def test_php_unserialize_counts_utf8_bytes():
     assert seeing.unserialize('a:1:{i:0;s:4:"да";}') == {0: "да"}
     assert seeing.group_lines(EXAM) == ["Жалобы: нет"]
+
+
+def chat_steps(query: str, clinic_id: str | None):
+    """Сценарий модели для 7.2: поиск, затем подготовка первого найденного окна MD."""
+    from app.ai.providers.fake import Call, Say, last_tool_output
+
+    def prepare_first_md(items):
+        slots = [s for s in last_tool_output(items)["data"]["slots"] if s["clinic_id"] == "md"]
+        assert slots, "живой MyDoc не дал окон агенту"
+        return Call("prepare_booking", {"slot_id": slots[0]["slot_id"]})
+
+    search = {"query": query, "date_from": DAY.isoformat(), "date_to": DAY.isoformat(),
+              "time_from": None, "time_to": "13:00", "clinic_id": clinic_id}  # fmt: skip
+    return [Call("find_free_slots", search), prepare_first_md, Say("Выберите время.")]
+
+
+@pytest.mark.parametrize(
+    ("query", "clinic_id"), [("УЗИ почек", "md"), ("узи", "md"), ("узи", None)]
+)
+def test_chat_agent_finds_and_prepares_md_slot(api, server, monkeypatch, query, clinic_id):
+    from app.ai.providers.fake import ScriptedProvider
+    from app.api.routes.ai import chat_provider
+
+    provider = ScriptedProvider(chat_steps(query, clinic_id))
+    monkeypatch.setitem(app.dependency_overrides, chat_provider, lambda: provider)
+    result = api.post("chat", json={"language": "ru", "messages": [
+        {"sender_type": "patient", "text": "Нужно УЗИ почек до обеда"}]})  # fmt: skip
+    assert result.status_code == 200, result.text
+    (offer,) = result.json()["offers"]
+    assert (offer["clinic_id"], offer["branch_id"]) == ("md", "md-2")
+    assert (offer["doctor"], offer["time"], offer["price"]) == ("Врач Тестовый", "10:00", "8000")
+    assert not [r for r in server.requests if r[0] == "POST"]  # чат ничего не записывает
+
+
+def test_slot_price_comes_from_its_own_branch(api, server, monkeypatch):
+    """Одна услуга в двух филиалах с разной ценой: кнопка показывает цену своего филиала."""
+    route = server.route
+
+    def two_prices(method, path, q, body):
+        if path == "bookingservices" and q["branch_id"] == "19":
+            return ok({"categories": [], "services": [
+                {"id": 9369, "cat_id": 1, "name": "УЗИ почек", "cost": 10000,
+                 "duration": 1200, "status": 1}]})  # fmt: skip
+        return route(method, path, q, body)
+
+    monkeypatch.setattr(server, "route", two_prices)
+    slot = first_slot(api)  # филиал md-2, 8 000 ₸
+    assert api.get(f"patient/slots/{slot['id']}").json()["slot"]["price"] == "8000"
+    api.get("patient/services", headers={"X-Branch-Id": "md-19"})  # кэш услуги из md-19
+    assert api.get(f"patient/slots/{slot['id']}").json()["slot"]["price"] == "8000"
+
+
+async def test_md_outage_keeps_demo_slots_in_search_without_clinic(mis, monkeypatch):
+    from datetime import date
+
+    from app.integrations.mydoc.client import UnavailableError
+
+    async def down(*args, **kwargs):
+        raise UnavailableError
+
+    monkeypatch.setattr(mis, "_live_free_slots", down)
+    slots = await mis.free_slots(
+        query="терапевт", day_from=date(2026, 12, 16), day_to=date(2026, 12, 16)
+    )
+    assert {s.clinic_id for s in slots} == {"arai", "samal"}
+    with pytest.raises(UnavailableError):  # явный запрос в MD — честная ошибка
+        await mis.free_slots(
+            query="узи", day_from=date(2026, 12, 16), day_to=date(2026, 12, 16), clinic_id="md"
+        )

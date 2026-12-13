@@ -268,6 +268,7 @@ class BookingAgent:
             violations=tuple(turn.violations),
             dry_run=turn.review,
             offers=tuple(runner.offers),
+            unpriced=tuple(runner.unpriced),
             # В режиме «С проверкой» решает администратор: диалог не передаётся.
             handoff_reason=None if turn.review else (handoff or runner.handoff_reason),
             force_draft=force_draft,

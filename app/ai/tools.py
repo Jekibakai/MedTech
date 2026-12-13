@@ -155,6 +155,8 @@ class ToolRunner:
     facts: FactsBuilder = field(default_factory=FactsBuilder)
     trace: list[dict[str, Any]] = field(default_factory=list)
     offers: list[dict[str, Any]] = field(default_factory=list)
+    # Свободное время без цены в МИС: кнопки нет, цену уточняет администратор (правило 6).
+    unpriced: list[dict[str, Any]] = field(default_factory=list)
     handoff_reason: str | None = None
     _branches: dict[tuple[str, str], RequestContext] = field(default_factory=dict)
     _clinics: dict[str, Clinic] | None = None
@@ -372,16 +374,17 @@ class ToolRunner:
         if not self._prepared and self._found and times_in_text(text):
             # Модель могла сравнить варианты, ещё не вызвав prepare_booking.
             candidates = self._found
-        self.offers = []
+        self.offers, self.unpriced = [], []
         for offer in candidates[:3]:
             slot = await self.client.get_slot(offer["slot_id"])
             if not slot or not self._future(slot):
                 continue
             if (slot.clinic_id, slot.branch_id) not in self._branches:
                 raise AccessDeniedError
-            if slot.price is not None and await self._slot_payload(slot) == offer:
-                self.offers.append(offer)
-        return not (candidates or self._prepared) or bool(self.offers)
+            if await self._slot_payload(slot) != offer:
+                continue
+            (self.offers if slot.price is not None else self.unpriced).append(offer)
+        return not (candidates or self._prepared) or bool(self.offers or self.unpriced)
 
     async def _tool_get_my_bookings(self) -> dict[str, Any]:
         items = []
