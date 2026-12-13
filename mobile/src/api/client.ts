@@ -9,6 +9,8 @@ import type { paths } from './schema';
 const BASE_URL = API_URL.replace(/\/+$/, '');
 const MOCK_URL = MOCK_API_URL?.replace(/\/+$/, '') ?? null;
 const AUTH_PREFIX = '/api/v1/auth/';
+/** Список детей — только от своего имени: с X-Patient-Id сервер отвечает 403. */
+const FAMILY_PATH = '/api/v1/patient/family';
 
 async function send(request: Request): Promise<Response> {
   try {
@@ -46,6 +48,13 @@ function authorize(request: Request, path: string): string | null {
     request.headers.set('X-Role', context.role);
     request.headers.set('X-Clinic-Id', context.clinicId);
     request.headers.set('X-Branch-Id', context.branchId);
+  }
+  // Открыт профиль ребёнка — все запросы кабинета идут от его имени (кроме входа и списка семьи).
+  // Явно переданный X-Patient-Id (проверка при смене профиля) не перезаписываем.
+  const child = context?.child;
+  const pathname = path.split('?')[0];
+  if (child && !path.startsWith(AUTH_PREFIX) && pathname !== FAMILY_PATH && !request.headers.has('X-Patient-Id')) {
+    request.headers.set('X-Patient-Id', child.id);
   }
   return accessToken;
 }

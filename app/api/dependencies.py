@@ -8,6 +8,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from app.integrations.mydoc.client import AccessDeniedError, MyDocClient, UnavailableError
 from app.integrations.mydoc.models import Access, RequestContext, Role
 from app.services.auth import SessionExpired, Sessions, select_context
+from app.services.family import represent
 
 
 def get_mydoc(request: Request) -> MyDocClient:
@@ -46,12 +47,21 @@ CurrentAccess = Annotated[Access, Depends(get_access)]
 
 
 async def get_request_context(
+    request: Request,
     access: CurrentAccess,
+    client: MyDoc,
     role: Annotated[Role, Header(alias="X-Role")],
     clinic_id: Annotated[str, Header(alias="X-Clinic-Id", min_length=1)],
     branch_id: Annotated[str, Header(alias="X-Branch-Id", min_length=1)],
 ) -> RequestContext:
-    return select_context(access, role, clinic_id, branch_id)
+    # X-Patient-Id читается без объявления: иначе он появился бы параметром в каждой операции
+    # контракта. Описан в `docs/api/openapi.yaml` у `GET /patient/family` и в info.
+    child_id = request.headers.get("X-Patient-Id")
+    if child_id is None or child_id == access.user_id:
+        return select_context(access, role, clinic_id, branch_id)
+    return await represent(
+        client, access, role, child_id, clinic_id, branch_id, request.url.path, request.method
+    )
 
 
 CurrentContext = Annotated[RequestContext, Depends(get_request_context)]

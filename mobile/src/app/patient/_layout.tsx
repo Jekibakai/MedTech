@@ -2,7 +2,9 @@ import { Stack } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 
+import { ProfileStrip } from '@/patient/ProfileStrip';
 import { ReminderBanner } from '@/patient/ReminderBanner';
+import { WaitlistBanner } from '@/patient/WaitlistBanner';
 
 import { colors } from '@/ui/theme';
 
@@ -11,6 +13,7 @@ export default function PatientLayout() {
   const { t } = useTranslation();
   return (
     <View style={{ flex: 1 }}>
+    <ProfileStrip />
     <Stack
       screenOptions={{
         headerBackTitle: t('common.back'),
@@ -43,6 +46,7 @@ export default function PatientLayout() {
       <Stack.Screen name="followup" options={{ title: t('followup.title') }} />
     </Stack>
     <ReminderBanner />
+    <WaitlistBanner />
     </View>
   );
 }

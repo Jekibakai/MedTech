@@ -109,11 +109,24 @@ class Access:
 
 @dataclass(frozen=True, slots=True)
 class RequestContext:
-    user_id: str
+    user_id: str  # чьи данные: сам пациент или ребёнок в семейном кабинете (6.7)
     role: Role
     clinic_id: str
     branch_id: str
     features: tuple[str, ...]
+    # Кто действует: законный представитель, если открыт профиль ребёнка; иначе None.
+    acting_user_id: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Guardianship:
+    """Связь «законный представитель → ребёнок» из МИС. Без подтверждения — доступа нет."""
+
+    child_id: str
+    name: str
+    birth_year: int
+    verified: bool
+    scope: tuple[str, ...]  # функции, которые клиника разрешила представителю
 
 
 @dataclass(frozen=True, slots=True)

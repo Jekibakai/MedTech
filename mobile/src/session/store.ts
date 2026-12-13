@@ -10,8 +10,20 @@ export type Access = components['schemas']['Access'];
 export type Role = components['schemas']['Role'];
 export type Branch = components['schemas']['BranchAccess'];
 
-/** Выбор пользователя; уходит в заголовки X-Role / X-Clinic-Id / X-Branch-Id. */
-export type SelectedContext = { role: Role; clinicId: string; branchId: string };
+/**
+ * Профиль ребёнка в семейном кабинете (6.7): чьи данные открыты. Филиал и функции — из
+ * `GET /patient/family`; права всё равно проверяет сервер на каждом запросе по `X-Patient-Id`.
+ */
+export type ChildProfile = {
+  id: string;
+  name: string;
+  birthYear: number;
+  clinicName: string;
+  branch: Branch;
+};
+
+/** Выбор пользователя; уходит в заголовки X-Role / X-Clinic-Id / X-Branch-Id (и X-Patient-Id). */
+export type SelectedContext = { role: Role; clinicId: string; branchId: string; child?: ChildProfile };
 
 export type ContextOption = SelectedContext & { clinicName: string; branch: Branch };
 
@@ -67,6 +79,15 @@ export function listContexts(access: Access): ContextOption[] {
 }
 
 function isAllowed(access: Access, context: SelectedContext | null): context is SelectedContext {
+  if (context?.child) {
+    // Филиал ребёнка может отсутствовать в правах родителя: проверяет сервер (X-Patient-Id).
+    return (
+      context.role === 'patient' &&
+      context.child.branch.id === context.branchId &&
+      context.child.branch.clinic_id === context.clinicId &&
+      access.roles.some((role) => role.role === 'patient')
+    );
+  }
   return (
     context !== null &&
     listContexts(access).some(

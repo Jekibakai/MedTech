@@ -1,96 +1,114 @@
 import { Ionicons } from '@expo/vector-icons';
+import { useQuery } from '@tanstack/react-query';
+import { router } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { PATIENT_DEMO } from '@/config';
-import { formatDate, formatDateTime } from '@/domain/format';
-import { allowedChild, sampleChildren, type Child } from '@/patient/extra/family';
-import { Badge, Chips, LinkCard } from '@/patient/ui';
-import { AppText, Button, Card, Notice, Screen } from '@/ui/components';
+import { api, unwrap } from '@/api/client';
+import { contextHeaders, usePatient } from '@/patient/data';
+import { childAge, type FamilyMember } from '@/patient/extra/care';
+import { Badge, LinkCard, QueryState } from '@/patient/ui';
+import { switchContext } from '@/session/actions';
+import { type SelectedContext, listContexts, useSession } from '@/session/store';
+import { AppText, Card, Notice, Screen } from '@/ui/components';
+import { errorText } from '@/ui/errorText';
 import { colors } from '@/ui/theme';
 
+/**
+ * Семейный кабинет (6.7): «Я» и дети, на которых у пациента подтверждены права представителя.
+ * Выбор профиля ребёнка — новый контекст: сервер проверяет связь и права ребёнка, кэш очищается,
+ * все экраны работают от имени ребёнка, а в шапке видно, чьи данные открыты.
+ */
 export default function Family() {
   const { t } = useTranslation();
-  const [selected, setSelected] = useState('self');
-  const profiles = PATIENT_DEMO ? sampleChildren : [];
-  const child = allowedChild(profiles, selected);
+  const session = useSession();
+  const patient = usePatient();
+  const [error, setError] = useState<unknown>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const own = session.status === 'signedIn'
+    ? listContexts(session.access).find(o => o.role === 'patient')
+    : undefined;
+  // Список детей — всегда от своего имени и в своём контексте (с X-Patient-Id сервер даст 403).
+  const family = useQuery({
+    queryKey: ['patient', 'family', own?.clinicId, own?.branchId],
+    queryFn: () => unwrap(api.GET('/api/v1/patient/family', { params: { header: contextHeaders(own!) } })),
+    enabled: own !== undefined,
+  });
+  if (!own) return <Notice text={t('patient.noAccess')} />;
+
+  async function choose(id: string, next: SelectedContext) {
+    setBusy(id);
+    setError(null);
+    try {
+      await switchContext(next);
+      router.replace('/patient');
+    } catch (caught) {
+      setError(caught);
+    } finally {
+      setBusy(null);
+    }
+  }
+  const self = !patient.context.child;
   return (
     <Screen>
       <AppText variant="subtitle">{t('extra.switch')}</AppText>
-      <Chips label={t('extra.switch')} value={selected} onChange={setSelected}
-        options={[{ value: 'self', label: t('extra.self') }, ...profiles.filter(p => p.verified)
-          .map(p => ({ value: p.id, label: t(`extra.${p.name}`) }))]} />
-      {child ? (
-        <ChildProfile key={child.id} child={child} back={() => setSelected('self')} />
-      ) : (
-        <>
-          <LinkCard icon="calendar-outline" title={t('extra.bookSelf')} href="/patient/booking" />
-          <LinkCard icon="document-text-outline" title={t('extra.recordsSelf')} href="/patient/records" />
-          <Notice text={t(PATIENT_DEMO ? 'extra.sampleData' : 'extra.familyUnavailable')} />
-          {profiles.filter(p => !p.verified).map(p => (
-            <Card key={p.id}>
-              <AppText muted>{t(`extra.${p.name}`)}</AppText>
-              <AppText muted>{t('extra.pendingRights')}</AppText>
-            </Card>
-          ))}
-        </>
-      )}
+      {error != null && <Notice tone="error" text={errorText(error, t)} />}
+      <LinkCard icon="person-circle-outline" title={t('extra.self')}
+        onPress={() => !self && void choose('self', { role: own.role, clinicId: own.clinicId, branchId: own.branchId })}>
+        {self && <Badge text={t('extra.current')} />}
+      </LinkCard>
+      <QueryState query={family} empty={t('extra.familyUnavailable')} isEmpty={items => !items.length}>
+        {items => items.map(member => (
+          <Member key={member.id} member={member} busy={busy} current={patient.context.child?.id}
+            choose={choose} />
+        ))}
+      </QueryState>
     </Screen>
   );
 }
 
-function ChildProfile({ child, back }: { child: Child; back: () => void }) {
+function Member({ member, busy, current, choose }: {
+  member: FamilyMember;
+  busy: string | null;
+  current?: string;
+  choose: (id: string, next: SelectedContext) => Promise<void>;
+}) {
   const { t } = useTranslation();
-  const [view, setView] = useState<'menu' | 'booking' | 'record' | 'document'>('menu');
-  const [slot, setSlot] = useState<string | null>(null);
-  const [confirmed, setConfirmed] = useState(false);
-  const name = t(`extra.${child.name}`);
-  const booking = t('extra.childBooking', { name });
-  const record = t('extra.childRecords', { name });
-  if (!PATIENT_DEMO || !child.verified) return <Notice text={t('extra.pendingRights')} />;
-  return (
-    <>
-      <Card glow style={{ borderColor: colors.primary }}>
-        <Ionicons name="people-circle-outline" size={36} color={colors.primary} />
-        <AppText variant="title">{view === 'menu' ? name : view === 'booking' ? booking : record}</AppText>
-        <Badge text={t('extra.granted')} />
+  const label = t('extra.childLabel', { name: member.name, age: childAge(member.birth_year, new Date()) });
+  if (!member.verified) {
+    return (
+      <Card>
+        <AppText muted>{label}</AppText>
+        <AppText muted>{t('extra.pendingRights')}</AppText>
       </Card>
-      <Notice text={t('extra.sampleData')} />
-      {view === 'menu' && (
-        <>
-          <LinkCard icon="calendar-outline" title={booking} onPress={() => setView('booking')} />
-          <LinkCard icon="document-text-outline" title={record} onPress={() => setView('record')} />
-        </>
-      )}
-      {view === 'booking' && (
-        <Card>
-          <AppText variant="subtitle">{t('extra.childVisit')}</AppText>
-          <AppText>{t('extra.clinicA')}</AppText>
-          {confirmed ? (
-            <Notice text={t('extra.demoVisit')} />
-          ) : (
-            <Chips label={t('booking.time')} value={slot} onChange={setSlot}
-              options={['2026-12-18T09:30', '2026-12-18T14:30'].map(value => ({ value, label: formatDateTime(value) }))} />
-          )}
-          {slot && <AppText variant="subtitle">{booking} · {formatDateTime(slot)}</AppText>}
-          {!confirmed && <Button title={t('extra.demoConfirm')} disabled={!slot} onPress={() => setConfirmed(true)} />}
-        </Card>
-      )}
-      {view === 'record' && (
-        <LinkCard icon="document-outline" title={t('extra.childDoc')} onPress={() => setView('document')}>
-          <AppText>{t('extra.clinicA')} · {formatDate('2026-12-05')}</AppText>
-        </LinkCard>
-      )}
-      {view === 'document' && (
-        <Card>
-          <AppText variant="subtitle">{t('extra.childDoc')}</AppText>
-          <AppText>{t('extra.clinicA')} · {formatDate('2026-12-05')}</AppText>
-          <AppText>{t('extra.childNote')}</AppText>
-        </Card>
-      )}
-      {view !== 'menu' && <Button title={t('common.back')} variant="secondary"
-        onPress={() => setView(view === 'document' ? 'record' : 'menu')} />}
-      <Button title={t('extra.backSelf')} onPress={back} />
-    </>
+    );
+  }
+  return (
+    <Card style={{ borderColor: colors.primary }}>
+      <Ionicons name="people-circle-outline" size={32} color={colors.primary} />
+      <AppText variant="subtitle">{label}</AppText>
+      {current === member.id && <Badge text={t('extra.current')} />}
+      <AppText muted>{t('extra.whoseData', { name: member.name })}</AppText>
+      {member.clinics.flatMap(clinic => clinic.branches.map(branch => {
+        const id = `${member.id}/${branch.id}`;
+        return (
+          <LinkCard key={id} icon="business-outline" title={`${clinic.name} · ${branch.name}`}
+            onPress={() => busy === null && void choose(id, {
+              role: 'patient',
+              clinicId: clinic.id,
+              branchId: branch.id,
+              child: {
+                id: member.id,
+                name: member.name,
+                birthYear: member.birth_year,
+                clinicName: clinic.name,
+                branch: { id: branch.id, clinic_id: clinic.id, name: branch.name, address: branch.address, features: branch.features },
+              },
+            })}>
+            <AppText muted>{branch.address}</AppText>
+          </LinkCard>
+        );
+      }))}
+    </Card>
   );
 }

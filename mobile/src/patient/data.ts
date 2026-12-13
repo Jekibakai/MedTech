@@ -24,7 +24,8 @@ export type Scope = { scope: string; headers: ReturnType<typeof contextHeaders> 
 
 export function scopeOf(context: SelectedContext): Scope {
   return {
-    scope: `${context.role}:${context.clinicId}:${context.branchId}`,
+    // Ребёнок — отдельный ключ кэша: его данные не смешиваются с данными родителя.
+    scope: `${context.role}:${context.clinicId}:${context.branchId}:${context.child?.id ?? 'self'}`,
     headers: contextHeaders(context),
   };
 }
@@ -42,8 +43,11 @@ export function usePatient() {
   }
   const { access, context } = session;
   const options = useMemo(
-    () => listContexts(access).filter((option) => option.role === 'patient'),
-    [access],
+    () =>
+      context.child
+        ? [childOption(context.child)]
+        : listContexts(access).filter((option) => option.role === 'patient'),
+    [access, context.child],
   );
   const place = useMemo(() => {
     const byBranch = new Map(options.map((o) => [`${o.clinicId}/${o.branchId}`, o]));
@@ -71,6 +75,18 @@ export function usePatient() {
 }
 
 export type PatientScope = ReturnType<typeof usePatient>;
+
+/** Профиль ребёнка открыт в одном филиале: только он и его функции (∩ права представителя). */
+function childOption(child: NonNullable<SelectedContext['child']>): ContextOption {
+  return {
+    role: 'patient',
+    clinicId: child.branch.clinic_id,
+    branchId: child.branch.id,
+    clinicName: child.clinicName,
+    branch: child.branch,
+    child,
+  };
+}
 
 /** Клиники пациента: по одному контексту на клинику (первый филиал с нужной функцией). */
 export function clinicsWith(options: ContextOption[], feature: string): ContextOption[] {

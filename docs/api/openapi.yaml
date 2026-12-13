@@ -36,6 +36,8 @@ tags:
 - {name: За один приезд, description: Несколько процедур за один день и проверка похожих записей}
 - {name: Голос, description: 'Согласия на запись, голосовые сообщения и проверяемый черновик протокола'}
 - {name: Помощник по переписке, description: 'Подсказки без отправки. ИИ — только по разрешению клиники и пациента'}
+- {name: Лист ожидания, description: 'Очередь на более раннее время (6.3). Служебные данные шлюза, перенос — в МИС'}
+- {name: Семья, description: 'Профили детей при подтверждённых правах представителя (6.7). Демо-МИС'}
 paths:
   /api/v1/auth/patient/login:
     post:
@@ -3717,6 +3719,202 @@ paths:
           $ref: '#/components/responses/CareConflict'
         '503':
           $ref: '#/components/responses/Unavailable'
+  /api/v1/patient/waitlist:
+    get:
+      tags: [Лист ожидания]
+      summary: Мои записи в листе ожидания
+      operationId: waitlist
+      description: >-
+        Записи пациента в выбранном филиале. При каждом запросе шлюз ищет в МИС время раньше текущей
+        записи и отдаёт его первому подходящему в очереди (не обязательно тому, кто спросил).
+        Предложение действует до `offer.expires_at`. Очередь — служебные данные шлюза в памяти (Q-13, Q-26).
+        Приложение показывает нейтральное уведомление «Появилось более раннее время для записи».
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/WaitlistEntry'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    post:
+      tags: [Лист ожидания]
+      summary: Встать в лист ожидания
+      operationId: joinWaitlist
+      description: >-
+        Только для своей будущей записи этого филиала, которую можно перенести. Одна запись очереди на визит:
+        повтор с другим ключом возвращает её же. Прежний визит не меняется.
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/IdempotencyKey'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/JoinWaitlist'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WaitlistEntry'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/CareConflict'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/patient/waitlist/{entry_id}:
+    delete:
+      tags: [Лист ожидания]
+      summary: Выйти из листа
+      operationId: leaveWaitlist
+      description: Активное предложение уходит следующему в очереди. Визит не меняется.
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/WaitlistEntryId'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      responses:
+        '204': {description: Пациент вышел из листа ожидания}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Validation'}
+  /api/v1/patient/waitlist/offers/{offer_id}/accept:
+    post:
+      tags: [Лист ожидания]
+      summary: Согласиться на перенос
+      operationId: acceptWaitlistOffer
+      description: >-
+        Шлюз перепроверяет время и просит МИС перенести визит по ключу пациента. Время заняли — 409 `slot_taken`,
+        прежняя запись сохраняется, пациент остаётся в очереди. Срок истёк — 409 `state_conflict`.
+        После обрыва повторите с тем же ключом: шлюз сначала спросит статус операции в МИС.
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/WaitlistOfferId'}
+      - {$ref: '#/components/parameters/IdempotencyKey'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      responses:
+        '200':
+          description: Визит перенесён
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Visit'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/SlotTaken'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/patient/waitlist/offers/{offer_id}/decline:
+    post:
+      tags: [Лист ожидания]
+      summary: Оставить прежнее время
+      operationId: declineWaitlistOffer
+      description: Это время пациенту больше не предлагается и уходит следующему; пациент остаётся в очереди.
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/WaitlistOfferId'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WaitlistEntry'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/CareConflict'}
+        '422': {$ref: '#/components/responses/Validation'}
+  /api/v1/patient/tasks/{task_id}/options:
+    get:
+      tags: [План лечения]
+      summary: Где сдать контрольный анализ в клинике контекста
+      operationId: taskServiceOptions
+      description: >-
+        Контрольный анализ (6.6). Вызывайте в контексте каждой клиники, где у пациента есть право записи:
+        филиалы, цены и ближайшее время этой клиники. Назначение может быть из другой клиники — из него берётся
+        только услуга; замена — по коду каталога МИС, не по названию. Нет данных, результат уже подан
+        или назначение не требует результата — пустой список. Запись — `POST /patient/bookings/confirm`
+        в контексте выбранного филиала (время перепроверяется).
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/CarePathTaskId'}
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/ServiceOption'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/CareConflict'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/patient/family:
+    get:
+      tags: [Семья]
+      summary: Дети и права представителя
+      operationId: family
+      description: >-
+        Дети, чьим законным представителем МИС считает пользователя (6.7). У неподтверждённых — пустой
+        `clinics`: открыть их данные нельзя («права ожидают подтверждения в клинике»). Чтобы действовать
+        за ребёнка, приложение добавляет заголовок **`X-Patient-Id: <id ребёнка>`** к обычным запросам
+        пациента вместе с `X-Role`, `X-Clinic-Id`, `X-Branch-Id` клиники ребёнка. Шлюз на каждом запросе
+        проверяет связь и права ребёнка в МИС; функции — пересечение прав ребёнка и разрешённого
+        представителю (`branches[].features`). В режиме ребёнка доступны только запись, визиты, история,
+        анализы, документы, план лечения, напоминания и лист ожидания; остальное — 403. «Нет связи»
+        и «не подтверждена» дают одинаковый 403. Этот метод с `X-Patient-Id` — тоже 403.
+        Живой MyDoc связей не отдаёт (Q-28) — список пуст.
+      security:
+      - HTTPBearer: []
+      parameters:
+      - {$ref: '#/components/parameters/Role'}
+      - {$ref: '#/components/parameters/ClinicId'}
+      - {$ref: '#/components/parameters/BranchId'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/FamilyMember'}
+        '401': {$ref: '#/components/responses/Expired'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '422': {$ref: '#/components/responses/Validation'}
+        '503': {$ref: '#/components/responses/Unavailable'}
 components:
   schemas:
     Access:
@@ -3810,6 +4008,11 @@ components:
           - [schedule, visit_status, chart, protocols]
           items: {type: string}
           type: array
+        acting_user_id:
+          description: Представитель, если открыт профиль ребёнка (заголовок X-Patient-Id, 6.7); тогда user_id — ребёнок.
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
       type: object
       required: [user_id, role, clinic_id, branch_id, features]
     Role:
@@ -4736,6 +4939,7 @@ components:
     ServiceOption:
       properties:
         clinic_id: {type: string}
+        clinic: {type: string, description: Название клиники}
         branch_id: {type: string}
         branch: {type: string}
         address: {type: string}
@@ -4751,7 +4955,7 @@ components:
           items: {type: string, format: date-time}
           type: array
       type: object
-      required: [clinic_id, branch_id, branch, address, service_id, price, slot_ids, starts]
+      required: [clinic_id, clinic, branch_id, branch, address, service_id, price, slot_ids, starts]
     SubmitResult:
       properties:
         document_id: {type: string, maxLength: 160, minLength: 1, pattern: ^\S+$}
@@ -6268,9 +6472,91 @@ components:
       - branch_id
       - fee
       - hours
+    JoinWaitlist:
+      type: object
+      additionalProperties: false
+      required: [visit_id]
+      properties:
+        visit_id: {type: string, minLength: 1, maxLength: 160, pattern: ^\S+$}
+        any_doctor: {type: boolean, default: false, description: Подойдёт любой врач этой услуги в филиале}
+    WaitlistOffer:
+      type: object
+      description: Более раннее время. Прежняя запись действует, пока МИС не подтвердит перенос.
+      required: [id, slot_id, start, doctor_id, doctor, expires_at, status]
+      properties:
+        id: {type: string}
+        slot_id: {type: string}
+        start: {type: string, format: date-time}
+        doctor_id: {type: string}
+        doctor: {type: string}
+        expires_at: {type: string, format: date-time, description: До этого времени можно согласиться}
+        status:
+          type: string
+          enum: [active, accepted, declined, expired, taken]
+    WaitlistEntry:
+      type: object
+      required: [id, visit_id, clinic_id, branch_id, service_id, doctor_id, any_doctor, current_start, created_at, status]
+      properties:
+        id: {type: string}
+        visit_id: {type: string}
+        clinic_id: {type: string}
+        branch_id: {type: string}
+        service_id: {type: string}
+        doctor_id: {type: string}
+        any_doctor: {type: boolean}
+        current_start: {type: string, format: date-time, description: Время текущей записи}
+        created_at: {type: string, format: date-time}
+        status:
+          type: string
+          enum: [waiting, offered, accepted, cancelled, closed]
+        offer:
+          anyOf:
+          - {$ref: '#/components/schemas/WaitlistOffer'}
+          - {type: 'null'}
+    FamilyBranch:
+      type: object
+      required: [id, name, address, features]
+      properties:
+        id: {type: string}
+        name: {type: string}
+        address: {type: string}
+        features:
+          type: array
+          items: {type: string}
+          description: Функции ребёнка, разрешённые представителю
+    FamilyClinic:
+      type: object
+      required: [id, name, branches]
+      properties:
+        id: {type: string}
+        name: {type: string}
+        branches:
+          type: array
+          items: {$ref: '#/components/schemas/FamilyBranch'}
+    FamilyMember:
+      type: object
+      required: [id, name, birth_year, verified, clinics]
+      properties:
+        id: {type: string, description: Значение для заголовка X-Patient-Id}
+        name: {type: string}
+        birth_year: {type: integer}
+        verified: {type: boolean, description: Права представителя подтверждены клиникой}
+        clinics:
+          type: array
+          items: {$ref: '#/components/schemas/FamilyClinic'}
   securitySchemes:
     HTTPBearer: {type: http, scheme: bearer}
   parameters:
+    WaitlistEntryId:
+      name: entry_id
+      in: path
+      required: true
+      schema: {type: string, minLength: 1, maxLength: 160, pattern: ^\S+$}
+    WaitlistOfferId:
+      name: offer_id
+      in: path
+      required: true
+      schema: {type: string, minLength: 1, maxLength: 160, pattern: ^\S+$}
     PatientSearch:
       name: q
       in: query
