@@ -26,7 +26,9 @@ import re
 from dataclasses import dataclass, replace
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
+from hashlib import sha256
 
+from app.domain import identity as ident
 from app.domain import intake as it
 from app.domain import voice as v
 from app.domain.identity import Profile
@@ -42,6 +44,7 @@ from app.integrations.mydoc.client import (
 )
 from app.integrations.mydoc.fake import FakeMyDocClient
 from app.integrations.mydoc.fake import doctor as demo_doctor
+from app.integrations.mydoc.fake.identity import Card
 from app.integrations.mydoc.fake.patient import check_access, in_branch
 from app.integrations.mydoc.fake.store import ALMATY
 from app.integrations.mydoc.models import (
@@ -317,6 +320,99 @@ class LiveMyDocClient(FakeMyDocClient):
         self.codes[phone] = (code, monotonic() + CODE_TTL, 5)
         return CODE_TTL
 
+    # ---------- первый вход пациента (2.6) ----------
+
+    async def first_login(self, cmd: ident.FirstLogin, key: str) -> ident.FirstLoginResult:
+        """Карту ищем в MyDoc по ИИН и телефону; нет карты и похожих — создаём её в MyDoc.
+
+        Пароль уходит только в WhatsApp. Без Green API шлюз ничего не создаёт (503).
+        Повтор с тем же ключом возвращает прежний ответ, в МИС второй раз не идём.
+        """
+        if cmd.no_iin or not ident.valid_iin(cmd.iin or ""):
+            return await super().first_login(cmd, key)
+        digest = sha256(cmd.model_dump_json().encode()).hexdigest()
+        if previous := self.identity.operations.get(key):
+            if previous[0] != digest:
+                raise MyDocValidationError
+            return previous[1].model_copy()
+        self._limit(cmd.phone)
+        if not self.green or not self.green.green:
+            raise UnavailableError
+        await self._ensure()
+        await self._live_cards(cmd)
+        result = self._first_login(cmd)
+        if result.status == "sent":
+            await self.green.whatsapp(
+                cmd.phone,
+                f"MyDoc · Пароль для входа: {self.accounts[cmd.phone][1]}. "
+                "Никому не сообщайте. Құпиясөзді ешкімге айтпаңыз.",
+            )
+        self.identity.operations[key] = (digest, result)
+        return result.model_copy()
+
+    def _card_from(self, row: dict) -> Card:
+        mis_id = int(row["id"])
+        user = f"md-p-{mis_id}"
+        born = None
+        try:
+            born = date.fromisoformat(str(row.get("dob") or "")[:10])
+        except ValueError:
+            born = None
+        return Card(
+            f"md-card-{mis_id}",
+            str(row.get("fio") or ""),
+            str(row.get("iin") or "") or None,
+            "+" + _digits(str(row.get("phone") or "")),
+            born,
+            user_id=user if any(u == user for u, _ in self.accounts.values()) else None,
+        )
+
+    async def _live_cards(self, cmd: ident.FirstLogin) -> None:
+        rows: dict[int, dict] = {}
+        for params in ({"iin": cmd.iin}, {"phone": _digits(cmd.phone)}):
+            for row in await self.http.get("patients", params) or []:
+                rows[int(row["id"])] = row
+        if not rows and cmd.phone not in self.accounts:
+            rows[await self._create_card(cmd)] = {}
+            for row in await self.http.get("patients", {"iin": cmd.iin}) or []:
+                rows[int(row["id"])] = row
+        for row in rows.values():
+            if row:
+                card = self._card_from(row)
+                self.identity.cards[card.id] = card
+
+    async def _create_card(self, cmd: ident.FirstLogin) -> int:
+        iin = cmd.iin or ""
+        born = ident.iin_birth_date(iin)
+        if born is None or not self.live_branches:
+            raise MyDocValidationError
+        data = await self.http.post(
+            "patients",
+            {
+                "branch_id": next(iter(self.live_branches)),
+                "source": self.live_source,
+                "country_id": self.live_country or 1,
+                "cl_name": cmd.full_name,
+                "cl_dob": f"{born:%d.%m.%Y}",
+                # 7-я цифра ИИН: нечётная — мужской пол (в MyDoc 1), чётная — женский (0).
+                "cl_sex": "1" if int(iin[6]) % 2 else "0",
+                "cl_phone": _digits(cmd.phone),
+                "cl_resident": 1,
+                "cl_iin": iin,
+            },
+        )
+        return int(data["id"])
+
+    def _open_account(self, card: Card) -> ident.FirstLoginResult:
+        if not card.id.startswith("md-card-"):
+            return super()._open_account(card)
+        card.user_id = "md-p-" + card.id.removeprefix("md-card-")
+        result = super()._open_account(card)
+        self.grants[card.user_id] = {
+            "patient": dict.fromkeys((_branch(b) for b in self.live_branches), PATIENT_FEATURES)
+        }
+        return result
+
     async def verify_doctor_code(self, phone: str, code: str) -> str:
         await self._ensure()
         return await super().verify_doctor_code(phone, code)
@@ -489,6 +585,18 @@ class LiveMyDocClient(FakeMyDocClient):
             if not words
             or any(w in s.name.casefold() or w in s.specialty.casefold() for w in words)
         ]
+
+    async def search_services(self, clinic_id: str | None, query: str) -> list[Service]:
+        """Поиск Angime: услуги MD читаем из API по филиалам, демо-клиники — как раньше."""
+        if clinic_id in (None, CLINIC):
+            try:
+                await self._ensure()
+                for branch in self.live_branches:
+                    await self._branch_services(branch)
+            except (UnavailableError, MyDocApiError):
+                if clinic_id == CLINIC:
+                    raise
+        return await super().search_services(clinic_id, query)
 
     async def patient_doctors(self, ctx: RequestContext, service_id: str) -> list[Doctor]:
         if not self.is_live(ctx):

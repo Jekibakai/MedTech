@@ -521,3 +521,91 @@ def test_read_only_finance(api, server, monkeypatch):
         == 403
     )
     assert all(method == "GET" for method, _, _ in server.requests)
+
+
+async def test_angime_service_search_reads_md_services_from_api(mis):
+    # Поиск Angime без клиники: услуги MD приходят из bookingservices, демо-клиники остаются.
+    found = await mis.search_services(None, "узи")
+    assert {s.name for s in found if s.clinic_id == "md"} == {"УЗИ почек", "УЗИ почек (MD-2)"}
+    assert all(s.clinic_id == "md" for s in await mis.search_services("md", "почек"))
+
+
+class StubWhatsApp:
+    def __init__(self) -> None:
+        self.green = True
+        self.sent: list[tuple[str, str]] = []
+
+    async def whatsapp(self, phone: str, text: str) -> None:
+        self.sent.append((phone, text))
+
+
+DANA_IIN = "900515400004"  # вымышленный, дата 15.05.1990, женский пол
+
+
+def mis_patients(server, monkeypatch, cards: list[dict]):
+    route = server.route
+
+    def patched(method, path, q, body):
+        if path == "patients" and method == "GET":
+            return ok([
+                c for c in cards
+                if q.get("iin") == c["iin"] or q.get("phone") == c["phone"] or q.get("id")
+            ])  # fmt: skip
+        if path == "patients" and method == "POST":
+            card = {"id": 900 + len(cards), "phone": body["cl_phone"], "fio": body["cl_name"]}
+            cards.append(card | {"iin": body["cl_iin"], "dob": "1990-05-15", "online_access": 1})
+            return ok({"id": cards[-1]["id"]})
+        return route(method, path, q, body)
+
+    monkeypatch.setattr(server, "route", patched)
+
+
+async def test_first_login_creates_card_in_mydoc_and_sends_password(mis, server, monkeypatch):
+    from app.domain.identity import FirstLogin
+
+    cards: list[dict] = []
+    mis_patients(server, monkeypatch, cards)
+    mis.green = StubWhatsApp()
+    cmd = FirstLogin(iin=DANA_IIN, phone="+77000000055", full_name="Дана Омарова")
+    result = await mis.first_login(cmd, "k-1")
+    assert result.status == "sent"
+    created = [b for m, p, b in server.requests if m == "POST" and p == "patients"]
+    assert len(created) == 1
+    assert created[0]["cl_sex"] == "0" and created[0]["cl_dob"] == "15.05.1990"
+    assert created[0]["cl_phone"] == "77000000055"
+    # Повтор с тем же ключом — тот же ответ, второй карты и второго пароля нет.
+    assert await mis.first_login(cmd, "k-1") == result
+    assert len([1 for m, p, _ in server.requests if m == "POST" and p == "patients"]) == 1
+    ((phone, text),) = mis.green.sent
+    user, password = mis.accounts["+77000000055"]
+    assert phone == "+77000000055" and password in text and user == "md-p-900"
+    assert set(mis.grants[user]["patient"]) == {"md-2", "md-19"}
+
+
+async def test_first_login_finds_existing_card_and_checks_name(mis, server, monkeypatch):
+    from app.domain.identity import FirstLogin
+
+    cards = [{"id": 42, "phone": "77000000055", "fio": "Дана Омарова", "iin": DANA_IIN,
+              "dob": "1990-05-15", "online_access": 1}]  # fmt: skip
+    mis_patients(server, monkeypatch, cards)
+    mis.green = StubWhatsApp()
+    wrong = FirstLogin(iin=DANA_IIN, phone="+77000000055", full_name="Алия Омарова")
+    assert (await mis.first_login(wrong, "k-2")).status == "verification_required"
+    assert not mis.green.sent
+    ok_cmd = FirstLogin(iin=DANA_IIN, phone="+77000000055", full_name="Дана Омарова")
+    assert (await mis.first_login(ok_cmd, "k-3")).status == "sent"
+    assert mis.accounts["+77000000055"][0] == "md-p-42"
+    assert not [1 for m, p, _ in server.requests if m == "POST" and p == "patients"]
+
+
+async def test_first_login_without_whatsapp_creates_nothing(mis, server, monkeypatch):
+    from app.domain.identity import FirstLogin
+    from app.integrations.mydoc.client import UnavailableError
+
+    cards: list[dict] = []
+    mis_patients(server, monkeypatch, cards)
+    mis.green = None
+    cmd = FirstLogin(iin=DANA_IIN, phone="+77000000055", full_name="Дана Омарова")
+    with pytest.raises(UnavailableError):
+        await mis.first_login(cmd, "k-4")
+    assert not cards
