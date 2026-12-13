@@ -1,0 +1,17 @@
+# Vercel получает только то, что нужно шлюзу (как в Dockerfile).
+# Белый список: .env, .venv, mobile/, memory-bank/ и прочее не загружаются.
+/*
+!main.py
+!pyproject.toml
+!uv.lock
+!.python-version
+!app
+!docs
+docs/*
+!docs/api
+docs/api/*
+!docs/api/openapi.yaml
+!web
+web/*
+!web/dist
+**/__pycache__
