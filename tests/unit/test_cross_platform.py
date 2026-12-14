@@ -169,3 +169,38 @@ async def test_clients_advertise_only_installed_bundles(tmp_path, monkeypatch):
         data = (await http.get("web/session", headers=headers)).json()
         assert data["support"]["care_web"] is True
         assert (await http.get(ORIGIN + "/care/")).text == "care test"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("user", "phone"),
+    [
+        ("aliya", "+77000000001"),
+        ("nurlan", "+77000000071"),
+        ("dina", "+77000000072"),
+        ("arman", "+77000000073"),
+        ("madina", "+77000000074"),
+    ],
+)
+async def test_demo_patient_picker_opens_same_profile_on_both_clients(user, phone):
+    async with client() as http:
+        password = f"{user}-demo"
+        login = await http.post("auth/patient/login", json={"phone": phone, "password": password})
+        assert login.status_code == 200
+        headers = {
+            "Authorization": "Bearer " + login.json()["tokens"]["access_token"],
+            "X-Role": "patient",
+            "X-Clinic-Id": "arai",
+            "X-Branch-Id": "arai-center",
+        }
+        mobile = await http.get("web/session", headers=headers)
+        assert mobile.status_code == 200
+        nonce = (await http.get("web/session")).json()["csrf"]
+        browser = await http.post(
+            "web/session",
+            headers={"Origin": ORIGIN, "X-CSRF-Token": nonce},
+            json={"role": "patient", "login": user, "password": password},
+        )
+        assert browser.status_code == 200
+        assert mobile.json()["user"] == browser.json()["user"] == user
+        assert mobile.json()["options"] == browser.json()["options"]

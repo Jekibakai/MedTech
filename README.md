@@ -17,7 +17,8 @@ MedTech Hackathon 2026, кейс MyDoc. Приложение для iOS и Andro
 
 ## Ссылки для проверки
 
-- **Android (APK):** <https://expo.dev/artifacts/eas/Z60pIPiSal4Hcoom5fgaUd3X8dcSq8MPJK4u8-z7ARc.apk>
+- **Android Preview 1.1.0** — [сборки ветки в GitHub Actions](https://github.com/Jekibakai/MedTech/actions/workflows/android-preview.yml?query=branch%3Acodex%2Fcross-platform-features). Откройте успешный запуск для нужного коммита, скачайте `MyDoc-preview-arm64`, распакуйте ZIP и установите APK. Тестовая подпись меняется при каждой сборке. Устанавливается рядом с обычным MyDoc.
+- **Предыдущая версия Android (APK)** — <https://expo.dev/artifacts/eas/Z60pIPiSal4Hcoom5fgaUd3X8dcSq8MPJK4u8-z7ARc.apk>
   (сборка EAS `preview`, подключена к шлюзу Railway ниже)
 - **iOS (Expo Go):** `exp://c-nurrrik-ry65ie-mxm9770em6b203m6.on.expo.app` — установите Expo Go
   из App Store и откройте ссылку или QR-код из формы сдачи камерой iPhone. Ссылка работает, пока

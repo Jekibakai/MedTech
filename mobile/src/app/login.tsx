@@ -1,4 +1,7 @@
 import { PATIENT_DEMO } from '@/config';
+import { useAvailability } from '@/clinic/availability';
+import { DemoProfiles } from '@/clinic/DemoProfiles';
+import { careWeb } from '@/session/browser';
 import { ClinicEntry } from '@/clinic/Entry';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -29,7 +32,8 @@ const DEMO: Record<Role, { phone: string; password: string }> = {
  * 2.5 «Сессия истекла»: HTTP-клиент уже очистил Keychain/Keystore, здесь — объяснение и вход заново.
  */
 export default function Login() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const kk = i18n.language === 'kk';
   const session = useSession();
   const params = useLocalSearchParams<{ phone?: string }>();
   const expired = session.status === 'signedOut' && session.expired;
@@ -44,6 +48,13 @@ export default function Login() {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
+  const { status } = useAvailability(PATIENT_DEMO && !careWeb);
+  const [mode, setMode] = useState<'demo' | 'password' | null>(null);
+  const canDemo = status === 'ready';
+  const demo =
+    canDemo &&
+    (mode === 'demo' ||
+      (mode === null && !params.phone && !phone && !password && !expired && role === 'patient'));
   const byCode = role === 'doctor' && method === 'code';
 
   function switchRole(next: Role) {
@@ -76,9 +87,17 @@ export default function Login() {
   function signInWithPassword() {
     const normalized = checkedPhone();
     if (!normalized || !password) return;
-    const path = role === 'doctor' ? '/api/v1/auth/doctor/login' : '/api/v1/auth/patient/login';
+    login(role, normalized, password);
+  }
+
+  function login(target: Role, number: string, secret: string) {
+    if (pending) return;
+    const path = target === 'doctor' ? '/api/v1/auth/doctor/login' : '/api/v1/auth/patient/login';
     run(async () => {
-      await completeLogin(await unwrap(api.POST(path, { body: { phone: normalized, password } })), role);
+      await completeLogin(
+        await unwrap(api.POST(path, { body: { phone: number, password: secret } })),
+        target,
+      );
     });
   }
 
@@ -86,7 +105,9 @@ export default function Login() {
     const normalized = checkedPhone();
     if (!normalized) return;
     run(async () => {
-      const result = await unwrap(api.POST('/api/v1/auth/doctor/code/request', { body: { phone: normalized } }));
+      const result = await unwrap(
+        api.POST('/api/v1/auth/doctor/code/request', { body: { phone: normalized } }),
+      );
       setCode('');
       setCodeMinutes(Math.max(1, Math.round(result.expires_in / 60)));
     });
@@ -97,7 +118,10 @@ export default function Login() {
     if (!normalized || !code.trim()) return;
     run(async () => {
       await completeLogin(
-        await unwrap(api.POST('/api/v1/auth/doctor/code/verify', { body: { phone: normalized, code: code.trim() } })), role,
+        await unwrap(
+          api.POST('/api/v1/auth/doctor/code/verify', { body: { phone: normalized, code: code.trim() } }),
+        ),
+        role,
       );
     });
   }
@@ -108,143 +132,214 @@ export default function Login() {
       eyebrow={t('auth.account')}
       title={t(role === 'patient' ? 'auth.headline' : 'auth.doctorHeadline')}
       accent={t(role === 'patient' ? 'auth.emphasis' : 'auth.doctorEmphasis')}
-      description={t(role === 'patient' ? 'auth.intro' : 'auth.doctorIntro')}>
-      <AppText variant="title" style={styles.heading}>{t('auth.title')}</AppText>
-      {expired && (
-        <Notice text={`${t('auth.sessionExpiredTitle')}. ${t('auth.sessionExpired')}`} />
-      )}
-
-      <Segmented
-        label={t('auth.who')}
-        value={role}
-        onChange={switchRole}
-        options={[
-          { value: 'patient', label: t('roles.patient'), icon: 'person-outline' },
-          { value: 'doctor', label: t('roles.doctor'), icon: 'medkit-outline' },
-        ]}
-      />
-      {role === 'doctor' && (
+      description={t(role === 'patient' ? 'auth.intro' : 'auth.doctorIntro')}
+    >
+      <View style={{ gap: 4 }}>
+        <AppText variant="title" style={styles.heading}>
+          {kk ? 'Кабинетке кіру' : 'Вход в кабинет'}
+        </AppText>
+        <AppText muted>
+          {demo
+            ? kk
+              ? 'Демо профильді таңдаңыз'
+              : 'Выберите демонстрационный профиль'
+            : kk
+              ? 'Аккаунт деректерін енгізіңіз'
+              : 'Введите данные своей учётной записи'}
+        </AppText>
+      </View>
+      {canDemo && (
         <Segmented
           label={t('auth.method')}
-          value={method}
-          onChange={(next) => {
-            setMethod(next);
-            setError(null);
-          }}
           options={[
-            { value: 'password', label: t('auth.methodPassword') },
-            { value: 'code', label: t('auth.methodCode') },
+            { value: 'demo', label: 'Демо' },
+            { value: 'password', label: kk ? 'Құпиясөзбен' : 'По паролю' },
           ]}
+          value={demo ? 'demo' : 'password'}
+          onChange={(value: 'demo' | 'password') => {
+            if (!pending) {
+              setMode(value);
+              setError(null);
+            }
+          }}
         />
       )}
+      {expired && <Notice text={`${t('auth.sessionExpiredTitle')}. ${t('auth.sessionExpired')}`} />}
 
-      <Field
-        label={t('auth.phone')}
-        icon="call-outline"
-        placeholder="+7 700 000 00 01"
-        accessibilityHint={t('auth.phoneHint')}
-        error={phoneError}
-        value={phone}
-        onChangeText={(value) => {
-          setPhone(value);
-          setPhoneError(null);
-          setCodeMinutes(null);
-        }}
-        keyboardType="phone-pad"
-        autoComplete="tel"
-        textContentType="telephoneNumber"
-        editable={!pending}
-      />
-
-      {!byCode && (
+      {demo ? (
         <>
-          <Field
-            label={t('auth.password')}
-            icon="lock-closed-outline"
-            placeholder={t('auth.passwordPlaceholder')}
-            hint={role === 'doctor' ? t('auth.doctorPasswordHint') : undefined}
-            value={password}
-            onChangeText={setPassword}
-            secureTextEntry
-            autoCapitalize="none"
-            autoComplete="current-password"
-            textContentType="password"
-            editable={!pending}
-            onSubmitEditing={signInWithPassword}
-          />
+          {error && <Notice tone="error" text={error} />}
+          <DemoProfiles busy={pending} login={login} />
           <Button
-            title={t('auth.signIn')}
-            icon="arrow-forward"
-            loading={pending}
-            disabled={!phone || !password}
-            onPress={signInWithPassword}
+            title={kk ? 'Алғашқы кіру немесе дәрігер коды' : 'Первый вход или код врача'}
+            variant="secondary"
+            disabled={pending}
+            onPress={() => {
+              setMode('password');
+              setError(null);
+            }}
           />
         </>
-      )}
-
-      {byCode && codeMinutes === null && (
-        <Button title={t('auth.requestCode')} loading={pending} disabled={!phone} onPress={requestCode} />
-      )}
-      {byCode && codeMinutes !== null && (
+      ) : (
         <>
-          <Notice text={t('auth.codeSent', { minutes: codeMinutes })} />
-          <Field
-            label={t('auth.code')}
-            icon="keypad-outline"
-            value={code}
-            onChangeText={setCode}
-            keyboardType="number-pad"
-            autoComplete="one-time-code"
-            textContentType="oneTimeCode"
-            maxLength={8}
-            editable={!pending}
-            onSubmitEditing={signInWithCode}
+          <Segmented
+            label={t('auth.who')}
+            value={role}
+            onChange={switchRole}
+            options={[
+              { value: 'patient', label: t('roles.patient'), icon: 'person-outline' },
+              { value: 'doctor', label: t('roles.doctor'), icon: 'medkit-outline' },
+            ]}
           />
-          <Button title={t('auth.signIn')} icon="arrow-forward" loading={pending} disabled={!code.trim()} onPress={signInWithCode} />
-          <Button variant="secondary" title={t('auth.resendCode')} disabled={pending} onPress={requestCode} />
+          {role === 'doctor' && (
+            <Segmented
+              label={t('auth.method')}
+              value={method}
+              onChange={(next) => {
+                setMethod(next);
+                setError(null);
+              }}
+              options={[
+                { value: 'password', label: t('auth.methodPassword') },
+                { value: 'code', label: t('auth.methodCode') },
+              ]}
+            />
+          )}
+
+          <Field
+            label={t('auth.phone')}
+            icon="call-outline"
+            placeholder="+7 700 000 00 01"
+            accessibilityHint={t('auth.phoneHint')}
+            error={phoneError}
+            value={phone}
+            onChangeText={(value) => {
+              setPhone(value);
+              setPhoneError(null);
+              setCodeMinutes(null);
+            }}
+            keyboardType="phone-pad"
+            autoComplete="tel"
+            textContentType="telephoneNumber"
+            editable={!pending}
+          />
+
+          {!byCode && (
+            <>
+              <Field
+                label={t('auth.password')}
+                icon="lock-closed-outline"
+                placeholder={t('auth.passwordPlaceholder')}
+                hint={role === 'doctor' ? t('auth.doctorPasswordHint') : undefined}
+                value={password}
+                onChangeText={setPassword}
+                secureTextEntry
+                autoCapitalize="none"
+                autoComplete="current-password"
+                textContentType="password"
+                editable={!pending}
+                onSubmitEditing={signInWithPassword}
+              />
+              <Button
+                title={t('auth.signIn')}
+                icon="arrow-forward"
+                loading={pending}
+                disabled={!phone || !password}
+                onPress={signInWithPassword}
+              />
+            </>
+          )}
+
+          {byCode && codeMinutes === null && (
+            <Button title={t('auth.requestCode')} loading={pending} disabled={!phone} onPress={requestCode} />
+          )}
+          {byCode && codeMinutes !== null && (
+            <>
+              <Notice text={t('auth.codeSent', { minutes: codeMinutes })} />
+              <Field
+                label={t('auth.code')}
+                icon="keypad-outline"
+                value={code}
+                onChangeText={setCode}
+                keyboardType="number-pad"
+                autoComplete="one-time-code"
+                textContentType="oneTimeCode"
+                maxLength={8}
+                editable={!pending}
+                onSubmitEditing={signInWithCode}
+              />
+              <Button
+                title={t('auth.signIn')}
+                icon="arrow-forward"
+                loading={pending}
+                disabled={!code.trim()}
+                onPress={signInWithCode}
+              />
+              <Button
+                variant="secondary"
+                title={t('auth.resendCode')}
+                disabled={pending}
+                onPress={requestCode}
+              />
+            </>
+          )}
+
+          {error && <Notice tone="error" text={error} />}
+
+          {PATIENT_DEMO && !careWeb && !byCode && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t('auth.demoFill')}
+              disabled={pending}
+              style={({ pressed }) => [styles.demo, pressed && styles.pressed]}
+              onPress={() => {
+                setPhone(DEMO[role].phone);
+                setPassword(DEMO[role].password);
+                setPhoneError(null);
+              }}
+            >
+              <Ionicons aria-hidden name="flask-outline" size={16} color={colors.textMuted} />
+              <AppText variant="caption" muted style={styles.demoLabel}>
+                {t('auth.demoFill')}
+              </AppText>
+            </Pressable>
+          )}
+
+          {role === 'patient' && (
+            <View style={styles.firstLogin}>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => router.push('/first-login')}
+                style={({ pressed }) => [styles.link, pressed && styles.pressed]}
+              >
+                <AppText variant="caption" muted>
+                  {t('auth.firstLogin')}{' '}
+                  <AppText variant="caption" style={styles.accent}>
+                    {t('auth.findCard')} →
+                  </AppText>
+                </AppText>
+              </Pressable>
+            </View>
+          )}
+          <ClinicEntry />
         </>
       )}
-
-      {error && <Notice tone="error" text={error} />}
-
-      {PATIENT_DEMO && !byCode && (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={t('auth.demoFill')}
-          disabled={pending}
-          style={({ pressed }) => [styles.demo, pressed && styles.pressed]}
-          onPress={() => {
-            setPhone(DEMO[role].phone);
-            setPassword(DEMO[role].password);
-            setPhoneError(null);
-          }}>
-          <Ionicons aria-hidden name="flask-outline" size={16} color={colors.textMuted} />
-          <AppText variant="caption" muted style={styles.demoLabel}>{t('auth.demoFill')}</AppText>
-        </Pressable>
-      )}
-
-      {role === 'patient' && (
-        <View style={styles.firstLogin}>
-          <Pressable accessibilityRole="button" onPress={() => router.push('/first-login')}
-            style={({ pressed }) => [styles.link, pressed && styles.pressed]}>
-            <AppText variant="caption" muted>{t('auth.firstLogin')}{' '}
-              <AppText variant="caption" style={styles.accent}>{t('auth.findCard')} →</AppText>
-            </AppText>
-          </Pressable>
-        </View>
-      )}
-      <ClinicEntry />
     </AccessLayout>
   );
 }
 
 const styles = StyleSheet.create({
-  heading: { fontSize: 30, letterSpacing: -1.2, lineHeight: 36, marginBottom: 4 },
+  heading: { fontSize: 24, letterSpacing: -0.35, lineHeight: 30 },
   firstLogin: { borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 12, marginBottom: -8 },
   link: { alignItems: 'center', justifyContent: 'center', minHeight: 44 },
   accent: { color: colors.primary, fontWeight: '600' },
   demo: {
-    alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: 44, marginVertical: -10,
+    alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    minHeight: 44,
+    marginVertical: -10,
   },
   demoLabel: { flexShrink: 1 },
   pressed: { opacity: 0.7 },

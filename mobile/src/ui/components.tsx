@@ -92,7 +92,7 @@ export function Button({
 }) {
   const primary = variant === 'primary';
   const inactive = disabled || loading;
-  const color = primary ? colors.onPrimary : colors.text;
+  const color = primary ? colors.onPrimary : colors.primary;
   return (
     <Pressable
       accessibilityRole="button"
@@ -271,7 +271,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.sm,
   },
   buttonPrimary: { backgroundColor: colors.primary },
-  buttonSecondary: { backgroundColor: colors.raised, borderWidth: 1, borderColor: '#D9E4E1' },
+  buttonSecondary: { backgroundColor: colors.surface, borderWidth: 1, borderColor: '#D9E4E1' },
   buttonInactive: { opacity: 0.76 },
   buttonText: { fontFamily:'Manrope_600SemiBold', fontWeight: '600', textAlign: 'center', flexShrink: 1 },
   notice: { flexDirection: 'row', gap: 10, borderRadius: radius.md, padding: spacing.md, backgroundColor: colors.tint },
@@ -283,11 +283,11 @@ const styles = StyleSheet.create({
     borderWidth: 1, borderColor: 'transparent', borderRadius: radius.pill, padding: 6, gap: 7,
   },
   compactItem: { flex: 0, flexBasis: 'auto', minWidth: 58, paddingHorizontal: 12 },
-  segmentItemActive: { backgroundColor: '#E3F3EF', borderColor: '#006B61' },
+  segmentItemActive: { backgroundColor: colors.surface, boxShadow: '0 2px 8px rgba(16,48,45,0.10)' },
   segmentPressed: { backgroundColor: colors.tint },
   option: { color: colors.textMuted, fontSize: 15, fontWeight: '500', textAlign: 'center', flexShrink: 1 },
   shortLabel: { fontSize: 13 },
-  selected: { color: colors.text, fontWeight: '600' },
+  selected: { color: colors.primaryPressed, fontWeight: '600' },
   field: { gap: 7 },
   label: { color: '#12302E', fontWeight: '500' },
   inputFrame: {

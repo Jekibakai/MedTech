@@ -1,5 +1,6 @@
+import { useAvailability } from './availability';
 import { randomUUID } from 'expo-crypto';
-import { router } from 'expo-router';
+import { useLocalSearchParams, router } from 'expo-router';
 import { useEffect, useEffectEvent, useRef, useState, type ComponentType, type Context } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, Alert } from 'react-native';
@@ -81,39 +82,16 @@ async function send(
   return data;
 }
 
-type Availability = 'pending' | 'ready' | 'offline' | 'outdated' | 'disabled';
-
-function useAvailability() {
-  const [status, set] = useState<Availability>('pending');
-  const [attempt, repeat] = useState(0);
-  useEffect(() => {
-    let alive = true;
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 12000);
-    fetch(base + '/web/session', { credentials: 'omit', cache: 'no-store', signal: controller.signal })
-      .then(async response => {
-        if (response.status === 404) return 'outdated' as const;
-        if (!response.ok) throw Error('gateway');
-        const { support } = await response.json();
-        if (!(support?.clinic_api >= 1)) return 'outdated' as const;
-        return support.staff_demo ? 'ready' as const : 'disabled' as const;
-      })
-      .then(state => { if (alive) set(state); })
-      .catch(() => { if (alive) set('offline'); })
-      .finally(() => clearTimeout(timer));
-    return () => { alive = false; clearTimeout(timer); controller.abort(); };
-  }, [attempt]);
-  return {status, retry: () => { set('pending'); repeat(n => n + 1); }};
-}
-
 export default function Cabinet() {
   const { i18n } = useTranslation();
   const t: T = (ru, kk) => (i18n.language === 'kk' ? kk : ru);
   const session = useSession();
   const {status, retry} = useAvailability();
   const [cred, set] = useState<Cred | null>(null);
-  const [staff, choose] = useState<Staff>('registrar');
-  const [password, edit] = useState('');
+  const {profile} = useLocalSearchParams<{profile?: string}>();
+  const initial = staffRoles.find(([key]) => key === profile)?.[0];
+  const [staff, choose] = useState<Staff>(initial ?? 'registrar');
+  const [password, edit] = useState(initial && PATIENT_DEMO ? initial + '-demo' : '');
   const [busy, wait] = useState(false);
   const [error, fail] = useState('');
   useEffect(

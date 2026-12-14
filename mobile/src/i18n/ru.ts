@@ -101,6 +101,13 @@ export const ru = {
     features: 'Доступно в филиале',
   },
   features: {
+    compare_visits: 'Сравнение визитов',
+    care: 'План лечения',
+    messages: 'Сообщения',
+    shared_documents: 'Общие документы',
+    clinic_settings: 'Настройки клиники',
+    clinic_reports: 'Отчёты клиники',
+    opinions: 'Второе мнение',
     booking: 'Запись к врачу',
     visits: 'Мои визиты',
     history: 'История',

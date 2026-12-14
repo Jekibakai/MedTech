@@ -102,6 +102,13 @@ export const kk: Translations = {
     features: 'Филиалда қолжетімді',
   },
   features: {
+    compare_visits: 'Қабылдауларды салыстыру',
+    care: 'Ем жоспары',
+    messages: 'Хабарламалар',
+    shared_documents: 'Ортақ құжаттар',
+    clinic_settings: 'Емхана баптаулары',
+    clinic_reports: 'Емхана есептері',
+    opinions: 'Екінші пікір',
     booking: 'Дәрігерге жазылу',
     visits: 'Менің қабылдауларым',
     history: 'Тарих',
