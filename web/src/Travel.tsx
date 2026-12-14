@@ -1,3 +1,4 @@
+import * as platform from './platform'
 import { useEffect, useState, type FormEvent } from "react";
 import {
   BusFront,
@@ -77,7 +78,7 @@ function Trip() {
       : t("Приём терапевта", "Терапевт қабылдауы");
   function preview(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const values = Object.fromEntries(new FormData(event.currentTarget));
+    const values = Object.fromEntries(platform.values(event.currentTarget));
     const input = {
       ...values,
       service_ids: services,
@@ -593,7 +594,7 @@ function PermissionsForm() {
   function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
-    const values = Object.fromEntries(new FormData(form));
+    const values = Object.fromEntries(platform.values(form));
     const pw = form.elements.namedItem("password") as HTMLInputElement;
     pw.value = "";
     run(async () => {
@@ -823,7 +824,7 @@ function PermissionsForm() {
           </p>
         )}
         {[...data.grants].reverse().map((g) => {
-          const url = location.origin + "/helper#" + link?.code;
+          const url = platform.origin + "/helper#" + link?.code;
           return (
             <article className="item stack" key={g.id}>
               <h3>
@@ -863,7 +864,7 @@ function PermissionsForm() {
                     className="secondary"
                     onClick={async () => {
                       try {
-                        await navigator.clipboard.writeText(url);
+                        await platform.share(url);
                         setCopied(true);
                       } catch {
                         setCopied(false);
@@ -871,7 +872,7 @@ function PermissionsForm() {
                     }}
                   >
                     <Copy size={16} />
-                    {copied
+                    {!platform.clipboard ? t("Поделиться ссылкой", "Сілтемені бөлісу") : copied
                       ? t("Скопировано", "Көшірілді")
                       : t("Скопировать ссылку", "Сілтемені көшіру")}
                   </button>
@@ -1031,13 +1032,13 @@ function Helper() {
   const [code, setCode] = useState(invite || "");
   useEffect(() => {
     const refresh = () => {
-      if (!document.hidden) reload();
+      if (platform.active()) reload();
     };
     const timer = setInterval(refresh, 7000);
-    window.addEventListener("focus", refresh);
+    const subscription = platform.focus(refresh);
     return () => {
       clearInterval(timer);
-      window.removeEventListener("focus", refresh);
+      subscription.remove();
     };
   }, [reload]);
   const value = code.trim().split("#").at(-1) || "";

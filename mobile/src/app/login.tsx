@@ -1,3 +1,5 @@
+import { PATIENT_DEMO } from '@/config';
+import { ClinicEntry } from '@/clinic/Entry';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
@@ -76,7 +78,7 @@ export default function Login() {
     if (!normalized || !password) return;
     const path = role === 'doctor' ? '/api/v1/auth/doctor/login' : '/api/v1/auth/patient/login';
     run(async () => {
-      await completeLogin(await unwrap(api.POST(path, { body: { phone: normalized, password } })));
+      await completeLogin(await unwrap(api.POST(path, { body: { phone: normalized, password } })), role);
     });
   }
 
@@ -95,7 +97,7 @@ export default function Login() {
     if (!normalized || !code.trim()) return;
     run(async () => {
       await completeLogin(
-        await unwrap(api.POST('/api/v1/auth/doctor/code/verify', { body: { phone: normalized, code: code.trim() } })),
+        await unwrap(api.POST('/api/v1/auth/doctor/code/verify', { body: { phone: normalized, code: code.trim() } })), role,
       );
     });
   }
@@ -205,7 +207,7 @@ export default function Login() {
 
       {error && <Notice tone="error" text={error} />}
 
-      {__DEV__ && !byCode && (
+      {PATIENT_DEMO && !byCode && (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t('auth.demoFill')}
@@ -231,6 +233,7 @@ export default function Login() {
           </Pressable>
         </View>
       )}
+      <ClinicEntry />
     </AccessLayout>
   );
 }

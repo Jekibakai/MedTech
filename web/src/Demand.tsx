@@ -1,3 +1,4 @@
+import * as platform from './platform'
 import {useState} from 'react'
 import {ArrowRight,Check,ChartNoAxesCombined,Clock,Send} from 'lucide-react'
 import {useApp,useQuery,money,type T} from './core'
@@ -13,7 +14,7 @@ function reasons(t:T): Record<string,string> {
 
 export function DemandForm({initial='arai-lab'}:{initial?:string}){
  const {t,run,busy,api}=useApp()
- const [intent_id]=useState(()=>crypto.randomUUID())
+ const [intent_id]=useState(()=>platform.uuid())
  const [service,pick]=useState(initial)
  const [reason,choose]=useState("evening")
  const [consent,allow]=useState(false)

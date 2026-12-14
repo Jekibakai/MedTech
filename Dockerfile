@@ -6,6 +6,14 @@ COPY web/index.html web/tsconfig.json ./
 COPY web/src src
 RUN npm run build
 
+FROM node:22-bookworm-slim AS care
+WORKDIR /build/mobile
+COPY mobile/package.json mobile/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY mobile/ ./
+COPY web/src /build/web/src
+RUN CI=1 EXPO_OFFLINE=1 MYDOC_CARE_WEB=1 npm run build:web -- --max-workers 2
+
 FROM python:3.12-slim AS build
 WORKDIR /srv
 COPY pyproject.toml uv.lock ./
@@ -22,6 +30,7 @@ COPY --from=build /srv/.venv .venv
 COPY main.py ./
 COPY app app
 COPY --from=website /build/web/dist web/dist
+COPY --from=care /build/mobile/dist web/dist/care
 COPY docs/api/openapi.yaml docs/api/openapi.yaml
 USER 10001:10001
 EXPOSE 8000

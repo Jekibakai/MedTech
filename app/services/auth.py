@@ -64,17 +64,24 @@ class Sessions:
             for s in self._refresh.values()
         )
 
-    def issue(self, user_id: str, session_id: str | None = None) -> Tokens:
+    def issue(
+        self, user_id: str, session_id: str | None = None, *, browser: bool = False
+    ) -> Tokens:
         now = self.clock()
         for session in list(self._refresh.values()):
             if now >= session.refresh_until:
                 self._revoke(session)
-        tokens = Tokens(token_urlsafe(32), token_urlsafe(32), self.access_ttl, self.refresh_ttl)
+        tokens = Tokens(
+            token_urlsafe(32),
+            token_urlsafe(32),
+            3600 if browser else self.access_ttl,
+            3600 if browser else self.refresh_ttl,
+        )
         session = Session(
             user_id,
             tokens,
-            now + self.access_ttl,
-            now + self.refresh_ttl,
+            now + tokens.expires_in,
+            now + tokens.refresh_expires_in,
             session_id or token_urlsafe(24),
         )
         self._access[tokens.access_token] = self._refresh[tokens.refresh_token] = session

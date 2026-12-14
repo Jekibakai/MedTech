@@ -1,3 +1,4 @@
+import { ClinicEntry } from '@/clinic/Entry';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
@@ -51,6 +52,7 @@ export function Schedule({ mode }: { mode: 'today' | 'schedule' | 'patients' }) 
               <Ionicons name="refresh" size={21} color={enabled && !query.isFetching ? colors.primary : colors.textMuted} />
             </Pressable>
           </View>
+      <ClinicEntry />
           <Card glow>
             <Pressable accessibilityRole="button" accessibilityState={{ expanded: select }} aria-expanded={select}
               onPress={() => setSelect(!select)} style={({ pressed }) => [styles.row, pressed && styles.pressed]}>

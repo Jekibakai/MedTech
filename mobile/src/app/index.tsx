@@ -5,10 +5,18 @@ import { ActivityIndicator, View } from 'react-native';
 import { type SessionState, useSession } from '@/session/store';
 import { colors } from '@/ui/theme';
 
+const links = {
+  patient:{booking:'/patient/booking',chat:'/patient/chat',records:'/patient/records',treatment:'/patient/treatment',trends:'/patient/trends',family:'/patient/family',payments:'/patient/payments'},
+  doctor:{schedule:'/doctor/schedule',patients:'/doctor/patients',services:'/doctor/services'},
+} as const;
+const requested=process.env.EXPO_OS==='web'?new URLSearchParams(location.search).get('open'):null;
+let consumed=false;
 function target(session: SessionState): Href | null {
   if (session.status === 'loading') return null;
   if (session.status === 'signedOut') return '/login';
   if (!session.context) return '/select-context';
+  const destinations:Record<string,Href>=links[session.context.role];
+  if(!consumed&&requested&&Object.hasOwn(destinations,requested))return destinations[requested];
   return session.context.role === 'doctor' ? '/doctor' : '/patient';
 }
 
@@ -24,9 +32,9 @@ export default function Index() {
 
   useEffect(() => {
     if (!href) return;
-    const frame = requestAnimationFrame(() => router.replace(href));
+    const frame = requestAnimationFrame(() => {if(session.status==="signedIn"&&session.context)consumed=true;router.replace(href);});
     return () => cancelAnimationFrame(frame);
-  }, [href, router]);
+  }, [href, router, session]);
 
   return (
     <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.background }}>

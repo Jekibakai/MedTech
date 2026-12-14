@@ -8,7 +8,7 @@ import { randomUUID } from 'expo-crypto';
 import { File } from 'expo-file-system';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AppState, Modal, Pressable, StyleSheet, View } from 'react-native';
+import { Platform, AppState, Modal, Pressable, StyleSheet, View } from 'react-native';
 
 import { AppText, Button, Card, Notice, Screen } from '@/ui/components';
 import { colors, radius, spacing } from '@/ui/theme';
@@ -39,6 +39,7 @@ function failure(e: unknown): `doctor.voiceError.${Known}` | 'doctor.uploadFaile
 
 function discard(uri: string | null) {
   if (!uri) return;
+  if(Platform.OS==='web'){URL.revokeObjectURL(uri);return;}
   const file = new File(uri);
   if (file.exists) file.delete();
 }
@@ -173,7 +174,7 @@ export function Recorder({ visitId, template, target, onClose, onDraft }: Props)
         setPhase('finished');
         await setAudioModeAsync({ allowsRecording: false });
       }
-      if (!uri.current || !new File(uri.current).size) throw Error('missing_audio');
+      if (!uri.current || (Platform.OS!=='web'&&!new File(uri.current).size)) throw Error('missing_audio');
       if (!mounted.current) return;
       uploading = true;
       controller.current = new AbortController();

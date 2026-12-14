@@ -1,7 +1,7 @@
 :root {
-  color-scheme: dark;
-  background: #15121f;
-  scrollbar-color: #504961 #15121f;
+  color-scheme: light;
+  background: #f4f7f6;
+  scrollbar-color: #5b6f6c #f4f7f6;
 }
 
 /* The entire Field, including the icon, carries the focus ring. */
@@ -10,7 +10,7 @@
 }
 
 #root :is([role="button"], [role="tab"], [role="radio"], [role="checkbox"], a):focus-visible {
-  outline: 2px solid #d5bfff;
+  outline: 2px solid #006b61;
   outline-offset: -3px;
 }
 

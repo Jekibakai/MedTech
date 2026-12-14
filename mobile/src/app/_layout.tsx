@@ -1,6 +1,7 @@
 import '@/i18n';
 import '@/ui/web.css';
 
+import { useFonts, Manrope_400Regular, Manrope_600SemiBold, Manrope_700Bold } from '@expo-google-fonts/manrope';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
@@ -17,10 +18,12 @@ import { colors } from '@/ui/theme';
 SplashScreen.preventAutoHideAsync();
 
 export default function RootLayout() {
+  const [loaded,error]=useFonts({Manrope_400Regular,Manrope_600SemiBold,Manrope_700Bold});
+  if(!loaded&&!error)return null;
   return (
     <SafeAreaProvider>
       <QueryClientProvider client={queryClient}>
-        <StatusBar style="light" />
+        <StatusBar style="dark" />
         <RootNavigator />
         <OfflineBanner />
       </QueryClientProvider>
@@ -45,6 +48,7 @@ function RootNavigator() {
   return (
     <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.background } }}>
       <Stack.Screen name="index" />
+      <Stack.Screen name="clinic" options={{headerShown:true,title:'MyDoc',headerTintColor:colors.primary}} />
       <Stack.Protected guard={session.status === 'signedOut'}>
         <Stack.Screen name="login" />
         <Stack.Screen name="first-login" />

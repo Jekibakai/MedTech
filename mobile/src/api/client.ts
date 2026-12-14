@@ -1,3 +1,4 @@
+import { browserHeaders } from '@/session/browser';
 import createClient from 'openapi-fetch';
 
 import { API_URL, LIVE_PATH_PREFIXES, MOCK_API_URL, PLANNED_PATH_PATTERNS } from '@/config';
@@ -42,6 +43,7 @@ async function route(request: Request, path: string): Promise<Request> {
  */
 function authorize(request: Request, path: string): string | null {
   const accessToken = getTokens()?.access_token ?? null;
+  for(const [key,value] of Object.entries(browserHeaders))request.headers.set(key,value);
   if (accessToken) request.headers.set('Authorization', `Bearer ${accessToken}`);
   const context = getContext();
   if (context && !path.startsWith(AUTH_PREFIX) && !request.headers.has('X-Clinic-Id')) {
@@ -104,6 +106,7 @@ async function gatewayFetch(input: Request): Promise<Response> {
 
   const usedToken = authorize(request, path);
   const response = await send(request);
+  if(response.status===401&&browserHeaders['X-Web-Context'])location.replace('/login');
   if (response.status !== 401 || path.startsWith(AUTH_PREFIX) || !usedToken) return response;
   if ((await errorCode(response)) !== 'session_expired') return response;
 

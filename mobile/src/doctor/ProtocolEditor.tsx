@@ -3,7 +3,7 @@ import { usePreventRemove } from 'expo-router/react-navigation';
 import { type ComponentRef, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Alert, Pressable, StyleSheet, type TextInput, View } from 'react-native';
+import { Platform, Alert, Pressable, StyleSheet, type TextInput, View } from 'react-native';
 
 import { api, unwrap } from '@/api/client';
 import { ApiError } from '@/api/errors';
@@ -109,6 +109,7 @@ export function ProtocolEditor({ visit, templates, initial }: Props) {
   }
 
   function confirm(title: string, onPress: () => void) {
+    if(Platform.OS==='web'){if(window.confirm(title))onPress();return;}
     Alert.alert(title, undefined, [
       { text: t('common.back'), style: 'cancel' },
       { text: t('doctor.confirm'), onPress },

@@ -20,6 +20,18 @@ export function Signature({ locked, onSign }: { locked: boolean; onSign: (images
     try {
       const result = await DocumentPicker.getDocumentAsync({ type: 'image/png', copyToCacheDirectory: true });
       if (result.canceled) return;
+      const browserFile=result.assets[0].file;
+      if(browserFile){
+        if(browserFile.size>1024*1024||!isPng(new Uint8Array(await browserFile.arrayBuffer())))throw Error('invalid_png');
+        const value=await new Promise<string>((resolve,reject)=>{
+          const reader=new FileReader();
+          reader.onload=()=>resolve(String(reader.result).split(',')[1]);
+          reader.onerror=()=>reject(reader.error);
+          reader.readAsDataURL(browserFile);
+        });
+        setImages(previous=>({...previous,[key]:value}));
+        return;
+      }
       const file = new File(result.assets[0].uri);
       try {
         if (file.size > 1024 * 1024 || !isPng(await file.bytes())) throw Error('invalid_png');

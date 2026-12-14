@@ -18,13 +18,15 @@ from starlette.routing import Match, Mount
 
 from app.api.errors import ERRORS, error
 from app.integrations.mydoc.client import InvalidCredentialsError, MyDocError
+from app.integrations.mydoc.fake import FakeMyDocClient
 from app.services.auth import SessionExpired, select_context
 from app.web.core import FEATURES, PHONES, STAFF, Context, Web, Workspace, require
 
 COOKIE = "__Host-mydoc"
 NONCE = "__Host-login"
 CSP = (
-    "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+    "default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; "
+    "img-src 'self' data:; "
     "frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
 )
 DIST = Path(__file__).resolve().parents[2] / "web/dist"
@@ -34,6 +36,18 @@ class Login(BaseModel):
     login: str = Field(min_length=1, max_length=64)
     password: SecretStr = Field(min_length=1, max_length=256)
     role: Literal["patient", "doctor", "registrar", "manager", "helper"]
+
+
+def check_staff(ws, body):
+    if not (
+        ws.demo
+        and body.role in STAFF
+        and body.login == body.role
+        and secrets.compare_digest(
+            body.password.get_secret_value().encode(), f"{body.role}-demo".encode()
+        )
+    ):
+        raise HTTPException(401, "credentials")
 
 
 class Selection(BaseModel):
@@ -89,7 +103,7 @@ def view(ws, user, profile, options):
         "demo": demo,
         "options": options,
         **profile,
-        "now": ws.client.now.isoformat() if demo else None,
+        "now": ws.clock.isoformat() if demo else None,
     }
 
 
@@ -128,7 +142,39 @@ async def dispatch(ws, req, path, call_next):
     changing = req.method != "GET"
     profile = ws.profiles.get(token)
     login = path == "/web/session"
-    if changing:
+    native = "authorization" in req.headers
+    if path == "/web/staff-session" and req.method == "POST":
+        return await call_next(req)
+    if native:
+        scheme, _, token = req.headers["authorization"].partition(" ")
+        if scheme.lower() != "bearer" or not token:
+            return reject(401, "expired")
+        if req.headers.get("x-patient-id"):
+            return reject(403, "forbidden")
+        role = req.headers.get("x-role")
+        clinic = req.headers.get("x-clinic-id")
+        branch = req.headers.get("x-branch-id")
+        if role in STAFF:
+            store = ws.staff
+        else:
+            store = getattr(ws.gateway.state, "sessions", None)
+        if not store:
+            return reject(401, "expired")
+        try:
+            user = store.user(token)
+        except SessionExpired:
+            return JSONResponse({"error": {"code": "session_expired"}}, 401)
+        if role in STAFF and (role != user or not ws.demo):
+            return reject(403, "forbidden")
+        if (login and changing) or path == "/web/context":
+            return reject(403, "forbidden")
+        if path == "/web/staff-session" and req.method == "DELETE" and role in STAFF:
+            store.logout(token)
+            return JSONResponse({"ok": True})
+        profile = dict(
+            role=role, clinic=clinic, branch=branch, live=clinic == "md", context="", csrf=""
+        )
+    elif changing:
         origin = req.headers.get("origin", "")
         # The panel may sit on another host behind a rewrite proxy (Vercel -> Railway).
         allowed = {f"{req.url.scheme}://{req.url.netloc}", ws.panel_origin} - {""}
@@ -140,7 +186,8 @@ async def dispatch(ws, req, path, call_next):
     if login and req.method == "POST":
         return await call_next(req)
     try:
-        user = ws.sessions.user(token)
+        if not native:
+            user = ws.sessions.user(token)
     except SessionExpired:
         ws.profiles.pop(token, None)
         if login and req.method == "GET":
@@ -156,9 +203,9 @@ async def dispatch(ws, req, path, call_next):
     req.state.options = options
     req.state.profile = profile
     req.state.user = user
-    if login:
+    if login and not native:
         return await call_next(req)
-    if req.headers.get("x-web-context") != profile["context"]:
+    if not native and req.headers.get("x-web-context") != profile["context"]:
         return reject(403, "context")
     if path == "/web/context":
         return await call_next(req)
@@ -167,6 +214,28 @@ async def dispatch(ws, req, path, call_next):
     )
     if opt is None:
         return reject(403, "forbidden")
+    if path == "/web/attach":
+        if (
+            not native
+            or profile["role"] not in ("patient", "doctor")
+            or (not ws.shared and not live)
+        ):
+            return reject(403, "forbidden")
+        origin = req.headers.get("origin")
+        nonce = req.cookies.get(NONCE)
+        if (
+            not origin
+            or origin not in {f"{req.url.scheme}://{req.url.netloc}", ws.panel_origin}
+            or not nonce
+            or nonce != req.headers.get("x-csrf-token")
+            or token in ws.profiles
+        ):
+            return reject(403, "csrf")
+        req.state.selection = opt
+        req.state.exchange = token
+        return await call_next(req)
+    if login:
+        return await call_next(req)
     role, clinic, branch = opt["role"], opt["clinic"], opt["branch"]
     if not path.startswith("/web/") and module(path) not in opt["features"]:
         return reject(403, "unavailable")
@@ -274,6 +343,16 @@ def create_api(ws):
         result.headers.update({"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
         return result
 
+    @web.post("/web/staff-session")
+    async def staff_login(body: Login):
+        # Staff accounts are demo-only and cannot mint clinical credentials.
+        check_staff(ws, body)
+        return {"access_token": ws.staff.issue(body.role).access_token}
+
+    @web.delete("/web/staff-session")
+    async def staff_logout():
+        raise HTTPException(401, "expired")
+
     @web.get("/web/session")
     async def session(request: Request):
         s = request.state
@@ -283,10 +362,7 @@ def create_api(ws):
     async def signin(body: Login, request: Request, response: Response):
         password = body.password.get_secret_value()
         if ws.demo and body.role in STAFF:
-            if body.login != body.role or not secrets.compare_digest(
-                password.encode(), f"{body.role}-demo".encode()
-            ):
-                raise HTTPException(401, "credentials")
+            check_staff(ws, body)
             user, live = body.role, False
         elif body.role in ("patient", "doctor"):
             user, live = None, not ws.demo
@@ -294,10 +370,16 @@ def create_api(ws):
                 try:
                     phone = PHONES.get(body.login, body.login)
                     user = await ws.client.authenticate(body.role, phone, password)
+                    if ws.shared:
+                        live = any(
+                            c.id == "md"
+                            for r in (await ws.client.access(user)).roles
+                            for c in r.clinics
+                        )
                 except InvalidCredentialsError:
                     # Not a demo profile: try the clinic account in MyDoc (clinic md).
                     live = True
-            if live:
+            if live and user is None:
                 if ws.live is None:
                     raise HTTPException(401, "credentials")
                 user = await ws.live.authenticate(body.role, body.login, password)
@@ -307,6 +389,23 @@ def create_api(ws):
         selected = next((v for v in options if v["role"] == body.role), None)
         if not selected:
             raise HTTPException(403, "forbidden")
+        return open_browser(request, response, user, live, options, selected)
+
+    @web.post("/web/attach")
+    async def attach(request: Request, response: Response):
+        # Convert a successful OTP/password login to an HttpOnly browser session once.
+        state = request.state
+        ws.sessions.logout(state.exchange)
+        return open_browser(
+            request,
+            response,
+            state.user,
+            is_live(ws, state.profile),
+            state.options,
+            state.selection,
+        )
+
+    def open_browser(request, response, user, live, options, selected):
         old = request.cookies.get(COOKIE)
         if old in ws.profiles:
             ws.profiles.pop(old)
@@ -314,7 +413,7 @@ def create_api(ws):
                 ws.sessions.logout(old)
             except SessionExpired:
                 pass
-        token = ws.sessions.issue(user).access_token
+        token = ws.sessions.issue(user, browser=True).access_token
         profile = {
             "csrf": secrets.token_urlsafe(),
             "context": secrets.token_urlsafe(),
@@ -437,7 +536,10 @@ def create_api(ws):
         require(ctx, "manager")
         if not 1 <= minutes <= 14400:
             raise HTTPException(422, "minutes")
-        ctx.client.now += timedelta(minutes=minutes)
+        if ws.shared and type(ctx.client) is not FakeMyDocClient:
+            ws.demo_now += timedelta(minutes=minutes)
+        else:
+            ctx.client.now += timedelta(minutes=minutes)
         booking.expire(ctx)
         return {"now": ctx.now}
 
@@ -467,8 +569,24 @@ def install_web(gateway: FastAPI, demo: bool, panel_origin: str = ""):
     gateway.router.routes.append(WebMount("/api/v1", app=create_api(ws)))
     gateway.mount("/assets", StaticFiles(directory=DIST / "assets", check_dir=False))
 
-    async def index():
-        file = DIST / "index.html"
+    # A separate Expo Router base prevents collisions with the cabinet routes.
+    for folder in ("assets", "_expo"):
+        gateway.mount(
+            f"/care/{folder}", StaticFiles(directory=DIST / "care" / folder, check_dir=False)
+        )
+
+    @gateway.head("/", include_in_schema=False)
+    async def online():
+        return Response(status_code=204)
+
+    @gateway.get("/care/favicon.ico", include_in_schema=False)
+    async def favicon():
+        icon = DIST / "care" / "favicon.ico"
+        return FileResponse(icon) if icon.is_file() else Response(status_code=404)
+
+    async def index(request: Request):
+        care = request.url.path == "/care" or request.url.path.startswith("/care/")
+        file = (DIST / "care" if care else DIST) / "index.html"
         if not file.exists():
             return Response("Build the web client first: cd web && npm ci && npm run build", 503)
         return FileResponse(
@@ -477,13 +595,23 @@ def install_web(gateway: FastAPI, demo: bool, panel_origin: str = ""):
                 "Cache-Control": "no-store",
                 "Referrer-Policy": "no-referrer",
                 "X-Frame-Options": "DENY",
-                "Content-Security-Policy": CSP,
+                "Content-Security-Policy": (
+                    CSP.replace(
+                        "img-src 'self' data:;",
+                        "img-src 'self' data: blob:; connect-src 'self' blob:; "
+                        "media-src 'self' blob:;",
+                    )
+                    if care
+                    else CSP
+                ),
             },
         )
 
     for route in (
         "/",
         "/login",
+        "/care",
+        "/care/{path:path}",
         "/helper",
         "/patient/{path:path}",
         "/doctor/{path:path}",

@@ -1,3 +1,5 @@
+import { Platform } from 'react-native';
+import { browserHeaders } from '@/session/browser';
 import { fetch } from 'expo/fetch';
 import { File } from 'expo-file-system';
 
@@ -39,13 +41,16 @@ export async function requestDraft(d: Doctor, input: {
   // Recheck access via the normal client, including token renewal after long recordings.
   await readProtocol(d, input.visitId);
   const token = getTokens()?.access_token;
-  if (!token || context !== getContext() || input.signal.aborted) throw Error('session_changed');
+  if ((!token && !browserHeaders['X-Web-Context']) || context !== getContext() || input.signal.aborted) throw Error('session_changed');
   input.onStep('upload');
   const visit = encodeURIComponent(input.visitId);
-  const response = await fetch(`${API_URL.replace(/\/+$/, '')}/api/v1/doctor/visits/${visit}/voice`, {
-    method: 'POST', body: await new File(input.uri).bytes(), signal: input.signal, redirect: 'error',
+  const web=Platform.OS==='web';
+  const audio=web?await (await globalThis.fetch(input.uri)).arrayBuffer():await new File(input.uri).bytes();
+  if(!audio.byteLength||getContext()!==context)throw Error('missing_audio');
+  const response = await (web?globalThis.fetch:fetch)(`${API_URL.replace(/\/+$/, '')}/api/v1/doctor/visits/${visit}/voice`, {
+    method: 'POST', body: audio, signal: input.signal, redirect: 'error',
     headers: {
-      ...d.header, Authorization: 'Bearer ' + token, 'Idempotency-Key': input.key,
+      ...d.header, ...(token?{Authorization:'Bearer '+token}:browserHeaders), 'Idempotency-Key': input.key,
       'Content-Type': 'application/octet-stream',
     },
   });

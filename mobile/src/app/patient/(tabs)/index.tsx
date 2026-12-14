@@ -1,3 +1,4 @@
+import { ClinicEntry } from '@/clinic/Entry';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
 import { useTranslation } from 'react-i18next';
@@ -56,6 +57,7 @@ export default function PatientHome() {
         </View>
       </View>
       <AppText variant="subtitle" style={styles.sections}>{t('home.sections')}</AppText>
+      <ClinicEntry />
       <Sections patient={patient} includeFamily />
       <Card style={styles.services}>
         <LinkCard grouped title={t('followup.title')} icon="sparkles-outline"

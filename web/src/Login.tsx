@@ -1,6 +1,7 @@
+import {request} from './http'
 import { useState } from 'react'
 import { ArrowRight, ChevronRight, ClipboardList, HeartHandshake, Hospital, KeyRound, ShieldCheck, Stethoscope, UserRound, UsersRound } from 'lucide-react'
-import {describe,request,type Session,type T} from './core'
+import {describe,type Session,type T} from './core'
 
 export const names:Record<string,string>={aliya:'Алия',dana:'Дана Омарова',nurlan:'Нурлан',dina:'Дина',arman:'Арман',madina:'Мадина'}
 export const roles=(t:T):Record<string,string>=>({patient:t('Пациент','Пациент'),doctor:t('Врач','Дәрігер'),registrar:t('Регистратор','Тіркеуші'),manager:t('Руководитель','Басшы'),helper:t('Помощник','Көмекші')})
@@ -85,6 +86,7 @@ export default function Login({session,accept,t,language,invited}:{session:Sessi
  <label>{t("Пароль","Құпиясөз")}<input type="password" required autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)}/></label>
  <button disabled={busy}>{t('Войти','Кіру')}<ArrowRight size={18}/></button>
  </form>}
+ <button className="secondary" onClick={()=>location.assign('/care/')}>{t('Первый вход или код врача','Алғашқы кіру немесе дәрігер коды')}</button>
  <div className="row muted small"><ShieldCheck size={16}/>{session.demo?t("Демо-режим · Все данные вымышлены","Демо режим · Барлық дерек ойдан шығарылған"):t("Защищённое соединение с MyDoc","MyDoc-пен қауіпсіз байланыс")}</div>
  </div></section>
  </main>

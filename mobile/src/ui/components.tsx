@@ -18,7 +18,7 @@ import { type Edges, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-a
 
 import { LANGUAGES, type TranslationKey, setLanguage } from '@/i18n';
 
-import { Glow } from './Brand';
+
 import { colors, radius, spacing, typography } from './theme';
 
 type Icon = ComponentProps<typeof Ionicons>['name'];
@@ -30,7 +30,7 @@ export function Screen({
   const insets = useSafeAreaInsets();
   return (
     <SafeAreaView style={styles.screen} edges={edges}>
-      <Glow />
+
       <ScrollView
         automaticallyAdjustKeyboardInsets
         keyboardShouldPersistTaps="handled"
@@ -71,8 +71,8 @@ export function Eyebrow({ children }: { children: ReactNode }) {
 
 export function Card({ children, style, glow }: { children: ReactNode; style?: ViewStyle; glow?: boolean }) {
   return (
-    <View style={[styles.card, style]}>
-      {glow && <View pointerEvents="none" style={styles.cardGlow}><Glow panel /></View>}
+    <View style={[styles.card, glow && {borderColor:colors.primary}, style]}>
+
       {children}
     </View>
   );
@@ -202,7 +202,7 @@ export function Field({
           accessibilityHint={error ?? hint ?? props.accessibilityHint}
           aria-describedby={error || hint ? messageId : undefined}
           aria-invalid={!!error}
-          placeholderTextColor="#A39DB4"
+          placeholderTextColor="#5B6F6C"
           selectionColor={colors.primary}
           onFocus={(event) => { setFocused(true); props.onFocus?.(event); }}
           onBlur={(event) => { setFocused(false); props.onBlur?.(event); }}
@@ -259,44 +259,44 @@ const styles = StyleSheet.create({
   screenContent: { padding: spacing.md, paddingTop: spacing.lg, gap: spacing.md, width: '100%', alignSelf: 'center' },
   desktopContent: { padding: spacing.xl, paddingTop: 40, gap: 20 },
   eyebrowRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  eyebrow: { color: '#D3CBE4', fontSize: 12, fontWeight: '600', textTransform: 'uppercase', letterSpacing: 1.6, flexShrink: 1 },
-  dot: { width: 7, height: 7, borderRadius: 4, backgroundColor: colors.primary, boxShadow: '0 0 12px #A776FF' },
+  eyebrow: { color: '#006B61', fontSize: 12, fontWeight: '600', textTransform: 'uppercase', letterSpacing: 1.6, flexShrink: 1 },
+  dot: { width: 7, height: 7, borderRadius: 4, backgroundColor: colors.primary },
   card: {
     backgroundColor: colors.surface, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border,
-    padding: 18, gap: 12,
+    padding: 18, gap: 12, boxShadow: '0 2px 12px rgba(16,48,45,0.06)',
   },
-  cardGlow: { ...StyleSheet.absoluteFill, borderRadius: radius.lg, overflow: 'hidden' },
+
   button: {
     minHeight: 50, borderRadius: radius.pill, paddingHorizontal: 18, paddingVertical: 11,
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.sm,
   },
   buttonPrimary: { backgroundColor: colors.primary },
-  buttonSecondary: { backgroundColor: colors.raised, borderWidth: 1, borderColor: '#4A435C' },
+  buttonSecondary: { backgroundColor: colors.raised, borderWidth: 1, borderColor: '#D9E4E1' },
   buttonInactive: { opacity: 0.76 },
-  buttonText: { fontWeight: '600', textAlign: 'center', flexShrink: 1 },
+  buttonText: { fontFamily:'Manrope_600SemiBold', fontWeight: '600', textAlign: 'center', flexShrink: 1 },
   notice: { flexDirection: 'row', gap: 10, borderRadius: radius.md, padding: spacing.md, backgroundColor: colors.tint },
   noticeError: { backgroundColor: colors.dangerBackground },
-  segment: { flexDirection: 'row', backgroundColor: '#100F19', borderRadius: radius.pill, padding: 4 },
+  segment: { flexDirection: 'row', backgroundColor: '#F4F7F6', borderRadius: radius.pill, padding: 4 },
   compact: { alignSelf: 'center', padding: 3, borderWidth: 1, borderColor: colors.border },
   segmentItem: {
     flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', minHeight: 44,
     borderWidth: 1, borderColor: 'transparent', borderRadius: radius.pill, padding: 6, gap: 7,
   },
   compactItem: { flex: 0, flexBasis: 'auto', minWidth: 58, paddingHorizontal: 12 },
-  segmentItemActive: { backgroundColor: '#332C45', borderColor: '#514464' },
+  segmentItemActive: { backgroundColor: '#E3F3EF', borderColor: '#006B61' },
   segmentPressed: { backgroundColor: colors.tint },
   option: { color: colors.textMuted, fontSize: 15, fontWeight: '500', textAlign: 'center', flexShrink: 1 },
   shortLabel: { fontSize: 13 },
   selected: { color: colors.text, fontWeight: '600' },
   field: { gap: 7 },
-  label: { color: '#E6E2F1', fontWeight: '500' },
+  label: { color: '#12302E', fontWeight: '500' },
   inputFrame: {
-    borderWidth: 1, borderColor: '#514A62', borderRadius: radius.md, backgroundColor: '#14131E',
+    borderWidth: 1, borderColor: '#D9E4E1', borderRadius: radius.md, backgroundColor: '#FFFFFF',
     flexDirection: 'row', alignItems: 'center', paddingHorizontal: 15, gap: 11,
   },
   input: { flex: 1, minWidth: 0, minHeight: 48, color: colors.text, paddingVertical: 12 },
   inputReadOnly: { backgroundColor: colors.background },
-  focused: { borderColor: colors.primary, boxShadow: '0 0 0 3px rgba(177, 137, 255, 0.16)' },
+  focused: { borderColor: colors.primary, boxShadow: '0 0 0 3px rgba(0, 107, 97, 0.16)' },
   invalid: { borderColor: colors.danger },
   info: { gap: 2 },
   offline: {

@@ -22,13 +22,35 @@ def get_sessions(request: Request) -> Sessions:
 
 
 def bearer_token(
+    request: Request,
     credentials: Annotated[
         HTTPAuthorizationCredentials | None, Depends(HTTPBearer(auto_error=False))
     ],
 ) -> str:
-    if not credentials:
+    if credentials:
+        return credentials.credentials
+    # Browser clients keep the session in an HttpOnly cookie. Never export it to JS.
+    from app.web.api import COOKIE
+
+    ws = getattr(request.app.state, "web", None)
+    token = request.cookies.get(COOKIE)
+    profile = ws.profiles.get(token) if ws and token else None
+    if not profile or profile["role"] not in ("patient", "doctor"):
         raise SessionExpired
-    return credentials.credentials
+    if request.headers.get("x-web-context") != profile["context"]:
+        raise AccessDeniedError
+    if request.method != "GET":
+        origin = request.headers.get("origin")
+        if not origin or origin not in {
+            f"{request.url.scheme}://{request.url.netloc}",
+            ws.panel_origin,
+        }:
+            raise AccessDeniedError
+        if request.headers.get("x-csrf-token") != profile["csrf"]:
+            raise AccessDeniedError
+    if request.headers.get("x-role", profile["role"]) != profile["role"]:
+        raise AccessDeniedError
+    return token
 
 
 IdempotencyKey = Annotated[

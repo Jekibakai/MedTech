@@ -1,8 +1,9 @@
+import {request} from './http'
 import {useState,useEffect,useRef,type ComponentType} from 'react'
 import {createRoot} from 'react-dom/client'
 import {CalendarDays,FlaskConical,ClipboardList,Bus,HeartHandshake,Clock3,ListChecks,UserRoundX,ChartColumn,SlidersHorizontal,Bell,ChevronDown,LogOut,Menu,X,Sparkles,Building2,RotateCcw,RefreshCw,ArrowRight,Bot} from 'lucide-react'
 import Login,{Brand,names,roles} from './Login'
-import {AppContext,describe,Problem,request,useQuery,useApp,type T,type Session,type Api} from './core'
+import {AppContext,describe,Problem,useQuery,useApp,type T,type Session,type Api} from './core'
 import Booking from './Booking'
 import Clinical from './Clinical'
 import Demand from './Demand'
@@ -66,6 +67,19 @@ function Guide({nav,title}:{nav:Nav[],title:string}){
  <p>{t("Я помогу открыть нужную форму. Подтвердить действие сможете на её последнем шаге.","Қажетті үлгіні ашуға көмектесемін. Әрекетті соңғы қадамда растай аласыз.")}</p>
  {nav.map(([url,label])=><button key={url} className="secondary" onClick={()=>{show(false);if(path!==url)go(url)}}>{label}<ArrowRight size={16}/></button>)}
  <small>{t("Режим без генерации текста","Мәтін генерациясынсыз режим")}</small></div>}</>
+}
+
+function CareMenu({role,t}:{role:string,t:T}){
+ const links=role==='patient'?[
+  ['booking','Запись к врачу','Дәрігерге жазылу'],['chat','Чат Angime','Angime чаты'],
+  ['records','Медкарта и документы','Медкарта және құжаттар'],['treatment','Лечение','Емдеу'],
+  ['trends','Динамика анализов','Талдау динамикасы'],['family','Семья','Отбасы'],['payments','Оплата','Төлем']
+ ]:role==='doctor'?[
+  ['schedule','Расписание и протокол','Кесте және хаттама'],['patients','Пациенты','Пациенттер'],['services','Сервисы врача','Дәрігер қызметтері']
+ ]:[]
+ if(!links.length)return null
+ return <details className="care"><summary>{t('Медицинские сервисы','Медициналық қызметтер')}</summary>
+ <nav>{links.map(([key,ru,kk])=><button key={key} onClick={()=>location.assign('/care/?open='+key)}>{t(ru,kk)}</button>)}</nav></details>
 }
 
 function Cabinet({session:s,change,language,t,leave}:{session:Session,change:(s:Session)=>void,language:React.ReactNode,t:T,leave:()=>void}){
@@ -150,6 +164,7 @@ function Cabinet({session:s,change,language,t,leave}:{session:Session,change:(s:
  <aside className={'side '+(drawer?'visible':'')}><div className="between"><Brand/><button className="icon link on-mobile" aria-label={t('Закрыть','Жабу')} onClick={()=>menu(false)}><X size={18}/></button></div>
  <div className="identity"><div className={'avatar '+s.role}>{name[0]}</div><div><strong>{name}</strong><small>{roles(t)[s.role]}</small></div></div>
  <nav>{(enabled?nav:nav.slice(0,1)).map(([url,title,Icon])=><button key={url} onClick={()=>go(url)} aria-current={item[0]===url?'page':undefined}><Icon size={20}/>{title}</button>)}</nav>
+ <CareMenu role={s.role} t={t}/>
  <div className="foot stack">
  {s.demo&&s.role==='manager'&&<details><summary>{t("Управление демо","Демоны басқару")}</summary><p>{clock.slice(0,16).replace('T',' ')}</p>
  <button disabled={busy} className="link" onClick={()=>run(async()=>time((await api<{now:string}>('/web/demo/advance?minutes=1440',{})).now))}><Clock3 size={15}/>{t("На день вперёд","Бір күн алға")}</button>

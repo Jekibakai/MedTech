@@ -5,7 +5,7 @@ const expoConfig = require('eslint-config-expo/flat');
 module.exports = defineConfig([
   expoConfig,
   {
-    ignores: ['dist/*'],
+    ignores: ['dist/*', 'src/clinic/generated/**'],
   },
   {
     // Экраны сопровождения перенесены из прежнего приложения без React Compiler: загрузка в useEffect

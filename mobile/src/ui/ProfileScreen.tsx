@@ -1,3 +1,4 @@
+import { ClinicEntry } from '@/clinic/Entry';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -82,6 +83,7 @@ export function ProfileScreen() {
           )}
         </View>
         <View style={[styles.layout, wide && styles.preferences]}>
+      <ClinicEntry />
           <Card glow>
             <Eyebrow>{t(`roles.${context.role}`)}</Eyebrow>
             <AppText variant="subtitle">{t('profile.context')}</AppText>

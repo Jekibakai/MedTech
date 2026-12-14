@@ -1,3 +1,4 @@
+import * as platform from './platform'
 import { useState } from 'react'
 import {
   ArrowRight,
@@ -385,7 +386,7 @@ function Waitlist({ home, visit, date }: { home: Home; visit: string; date: stri
         className="stack"
         onSubmit={(e) => {
           e.preventDefault()
-          const f = new FormData(e.currentTarget)
+          const f = platform.values(e.currentTarget)
           const data = {
             start: f.get('start'),
             finish: f.get('finish'),

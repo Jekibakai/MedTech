@@ -13,7 +13,7 @@
       "ru": "./src/i18n/permissions.ru.json",
       "kk": "./src/i18n/permissions.kk.json"
     },
-    "userInterfaceStyle": "dark",
+    "userInterfaceStyle": "light",
     "ios": {
       "bundleIdentifier": "kz.mydoc.app",
       "supportsTablet": false,
@@ -28,7 +28,7 @@
     "android": {
       "package": "kz.mydoc.app",
       "adaptiveIcon": {
-        "backgroundColor": "#9061F4",
+        "backgroundColor": "#006B61",
         "foregroundImage": "./assets/images/mydoc-pulse.png",
         "monochromeImage": "./assets/images/mydoc-pulse.png"
       },

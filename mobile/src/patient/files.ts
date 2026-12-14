@@ -1,3 +1,4 @@
+import {fileNameFrom} from './filename';
 import { Directory, File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 
@@ -5,6 +6,7 @@ import { api, unwrap } from '@/api/client';
 import type { SelectedContext } from '@/session/store';
 
 import { contextHeaders } from './data';
+export {fileNameFrom};
 
 /**
  * Файлы МИС открываются на устройстве только во временной папке: хранилище — MyDoc.
@@ -14,20 +16,6 @@ const DOWNLOADS = new Directory(Paths.cache, 'mydoc-files');
 
 export function clearDownloads(): void {
   if (DOWNLOADS.exists) DOWNLOADS.delete();
-}
-
-/** Имя из Content-Disposition (filename* по RFC 6266, иначе filename), без символов пути. */
-export function fileNameFrom(disposition: string | null, fallback: string): string {
-  const extended = disposition && /filename\*=UTF-8''([^;]+)/i.exec(disposition);
-  const plain = disposition && /filename="?([^";]+)"?/i.exec(disposition);
-  let name = fallback;
-  try {
-    if (extended) name = decodeURIComponent(extended[1]);
-    else if (plain) name = plain[1];
-  } catch {
-    // Испорченное имя — остаётся запасное.
-  }
-  return name.replace(/[/\\:*?"<>|]+/g, '_').trim() || fallback;
 }
 
 export type LocalFile = { uri: string; name: string; mediaType: string; file: File };

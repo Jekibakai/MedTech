@@ -1,4 +1,4 @@
-"""Изолированная демонстрационная МИС и транзакция веб-кабинета."""
+"""Общая демонстрационная МИС и транзакция веб-кабинета."""
 
 import asyncio
 import json
@@ -43,10 +43,10 @@ FEATURES = {
 }
 
 
-def fixtures() -> FakeMyDocClient:
+def fixtures(client=None) -> FakeMyDocClient:
     from app.web import booking, clinical, travel
 
-    client = FakeMyDocClient.with_visits()
+    client = client or FakeMyDocClient.with_visits()
     client.now = datetime(2026, 12, 16, 10, 40, tzinfo=ALMATY)
     for user in EXTRA:
         client.accounts[PHONES[user]] = (user, f"{user}-demo")
@@ -78,7 +78,9 @@ class Workspace:
         self.demo = demo
         # Extra HTTPS origin allowed to change state (PANEL_ORIGIN), empty - only the gateway.
         self.panel_origin = ""
-        self.sessions = Sessions(access_ttl=3600, refresh_ttl=3600)
+        self.sessions = getattr(gateway.state, "sessions", None) or Sessions(
+            access_ttl=3600, refresh_ttl=3600
+        )
         self.profiles = {}
         self.lock = asyncio.Lock()
         self.secret = secrets.token_bytes(32)
@@ -87,7 +89,26 @@ class Workspace:
         self.db.executescript((Path(__file__).parent / "migrations/001_up.sql").read_text())
         # MyDoc of the gateway: real clinic accounts (clinic md) sign in here even in demo mode.
         self.live = getattr(gateway.state, "mydoc", None)
-        self.client = fixtures() if demo else self.live
+        # Standalone cabinet tests may supply only a minimal MyDoc adapter.
+        self.shared = (
+            demo and isinstance(self.live, FakeMyDocClient) and hasattr(gateway.state, "sessions")
+        )
+        self.staff = Sessions(access_ttl=3600, refresh_ttl=3600)
+        if self.shared:
+            previous = self.live.now
+            self.client = fixtures(self.live)
+            self.demo_now = self.client.now
+            if type(self.live) is not FakeMyDocClient:
+                self.live.now = previous  # never advance the clock of the live clinic
+        else:
+            self.client = fixtures() if demo else self.live
+            self.demo_now = None
+
+    @property
+    def clock(self):
+        if self.shared and type(self.client) is not FakeMyDocClient:
+            return self.demo_now
+        return self.client.now
 
     def mis(self, live: bool):
         return self.live if live else self.client
@@ -95,7 +116,16 @@ class Workspace:
     def reset(self):
         from app.services import angime
 
-        self.client = fixtures()
+        if self.shared:
+            if type(self.client) is not FakeMyDocClient:
+                raise HTTPException(403, "live_reset_disabled")
+            fresh = fixtures()
+            fresh.faults.update(self.client.faults)
+            fresh.show_codes = self.client.show_codes
+            fresh.care.policies.update(self.client.care.policies)
+            self.client.__dict__.update(vars(fresh))
+        else:
+            self.client = fixtures()
         box = angime.inbox_of(self.gateway.state)
         box.reset()
         if isinstance(getattr(self.gateway.state, "mydoc", None), FakeMyDocClient):
@@ -123,7 +153,7 @@ class Context:
 
     @property
     def now(self) -> datetime:
-        return self.client.now
+        return self.client.now if self.live else self.workspace.clock
 
     async def verify(self, password: str) -> None:
         try:

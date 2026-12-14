@@ -4,21 +4,21 @@ import Feather from '@expo/vector-icons/Feather';
 import { colors as theme } from '@/ui/theme';
 import { useApp } from './context';
 
-/** Палитра экранов сопровождения — из общей тёмной темы MyDoc (src/ui/theme.ts). */
+/** Палитра экранов сопровождения — из общей светлой темы MyDoc (src/ui/theme.ts). */
 export const colors = {
   ink:theme.text, muted:theme.textMuted, primary:theme.primary, paper:theme.surface, bg:theme.background, line:theme.border,
-  danger:theme.danger, soft:theme.tint, navy:theme.primary, lavender:theme.raised, purple:theme.primary, amber:'#F2C27B',
-  onPrimary:theme.onPrimary, dangerSoft:theme.dangerBackground, amberSoft:'#3B2F1F'
+  danger:theme.danger, soft:theme.tint, navy:theme.primary, lavender:theme.raised, purple:theme.primary, amber:'#8A5A00',
+  onPrimary:theme.onPrimary, dangerSoft:theme.dangerBackground, amberSoft:'#FFF1D6'
 };
 export type IconName = ComponentProps<typeof Feather>['name'];
 export function Icon({name,size=20,color=colors.primary}:{name:IconName;size?:number;color?:string}) {
   return <Feather name={name} size={size} color={color}/>;
 }
 export function Card({style,...rest}:ViewProps) {
-  return <View {...rest} style={[{padding:18, borderRadius:22, backgroundColor:colors.paper, borderColor:colors.line, borderWidth:1, gap:12}, style]}/>;
+  return <View {...rest} style={[{padding:18, borderRadius:14, backgroundColor:colors.paper, borderColor:colors.line, borderWidth:1, gap:12}, style]}/>;
 }
 export function Label({style,...rest}:TextProps) {
-  return <Text {...rest} style={[{fontSize:15,lineHeight:22,color:colors.ink,flexShrink:1},style]} />;
+  return <Text {...rest} style={[{fontFamily:'Manrope_400Regular',fontSize:15,lineHeight:22,color:colors.ink,flexShrink:1},style]} />;
 }
 export function Small({style,...rest}:TextProps) {
   return <Label {...rest} style={[{fontSize:13,lineHeight:19,color:colors.muted},style]}/>;

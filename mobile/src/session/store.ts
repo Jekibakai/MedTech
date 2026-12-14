@@ -105,7 +105,7 @@ export async function saveTokens(next: Tokens): Promise<void> {
 }
 
 /** Восстановление из Keychain/Keystore при старте — без записи. */
-export function restoreSession(saved: Tokens, access: Access, context: SelectedContext | null) {
+export function restoreSession(saved: Tokens | null, access: Access, context: SelectedContext | null) {
   tokens = saved;
   setState({ status: 'signedIn', access, context: isAllowed(access, context) ? context : null });
 }

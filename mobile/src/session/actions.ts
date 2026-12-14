@@ -1,3 +1,4 @@
+import { careWeb, attachBrowser, changeBrowser, browserHeaders, resumeBrowser, leaveBrowser } from './browser';
 import { api, unwrap } from '@/api/client';
 import { NetworkError } from '@/api/errors';
 import type { components } from '@/api/schema';
@@ -24,6 +25,19 @@ type LoginResult = components['schemas']['LoginResult'];
  * затем права обновляются с сервера. Истёкшую сессию завершит HTTP-клиент.
  */
 export async function bootstrapSession(): Promise<void> {
+  if(careWeb){
+    try{
+      const context=await resumeBrowser();
+      if(context){
+        const access=await unwrap(api.GET('/api/v1/context'));
+        restoreSession(null,access,context);
+        return;
+      }
+    }catch{
+      location.replace('/login');
+      return;
+    }
+  }
   const [tokens, access, context] = await Promise.all([
     readSecureJson<Tokens>(SECURE_KEYS.tokens),
     readSecureJson<Access>(SECURE_KEYS.access),
@@ -43,8 +57,14 @@ export async function bootstrapSession(): Promise<void> {
 }
 
 /** После входа: единственный вариант роли/клиники/филиала выбирается сам (контракт шлюза). */
-export async function completeLogin(result: LoginResult): Promise<void> {
+export async function completeLogin(result: LoginResult, role: SelectedContext['role']): Promise<void> {
   const options = listContexts(result.access);
+  if(careWeb){
+    const selected=options.find(o=>o.role===role);
+    if(!selected)throw Error('context');
+    await attachBrowser(result.tokens.access_token,selected);
+    return;
+  }
   const only = options.length === 1 ? options[0] : null;
   await startSession(
     result.tokens,
@@ -55,6 +75,10 @@ export async function completeLogin(result: LoginResult): Promise<void> {
 
 /** Выход: отзыв пары на сервере — по возможности; локально сессия удаляется в любом случае. */
 export async function signOut(): Promise<void> {
+  if(careWeb&&browserHeaders['X-Web-Context']){
+    try{await leaveBrowser();}catch{location.replace('/login');}
+    return;
+  }
   try {
     await api.POST('/api/v1/auth/logout');
   } catch {
@@ -72,6 +96,7 @@ export async function signOut(): Promise<void> {
 export async function switchContext(next: SelectedContext): Promise<void> {
   const session = getSession();
   if (session.status !== 'signedIn') return;
+  if(careWeb&&!next.child)await changeBrowser(next);
   // Свой профиль — собственный ID (сервер не подставит ребёнка), профиль ребёнка — его ID.
   const patientId = next.child?.id ?? session.access.user_id;
   await unwrap(api.GET('/api/v1/context/current', {

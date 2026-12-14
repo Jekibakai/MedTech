@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import { randomUUID } from 'expo-crypto';
 import { Directory, File, Paths } from 'expo-file-system';
 import { useState } from 'react';
@@ -19,7 +20,7 @@ export function Download({ patientId, doc }: { patientId: string; doc: Document 
   const [error, setError] = useState('');
   async function open() {
     const context = getContext();
-    const dir = new Directory(Paths.cache, 'mydoc-files', randomUUID());
+    let dir:Directory|undefined;
     setError('');
     setBusy(true);
     try {
@@ -31,6 +32,13 @@ export function Download({ patientId, doc }: { patientId: string; doc: Document 
       if (getContext() !== context) return;
       const name = fileNameFrom(result.response.headers.get('Content-Disposition'), 'document');
       if (name === '.' || name === '..') throw Error('invalid_filename');
+      if(Platform.OS==='web'){
+        const a=document.createElement('a');
+        a.href=URL.createObjectURL(new Blob([bytes as ArrayBuffer],{type:'application/octet-stream'}));
+        a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+        return;
+      }
+      dir=new Directory(Paths.cache,'mydoc-files',randomUUID());
       dir.create({ intermediates: true });
       const file = new File(dir, name);
       file.create();
@@ -42,7 +50,7 @@ export function Download({ patientId, doc }: { patientId: string; doc: Document 
       setError(errorText(e, t));
     } finally {
       setBusy(false);
-      if (dir.exists) dir.delete();
+      if (dir?.exists) dir.delete();
     }
   }
   return (

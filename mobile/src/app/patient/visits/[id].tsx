@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
-import { Alert } from 'react-native';
+import { Platform, Alert } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { api, unwrap } from '@/api/client';
@@ -128,7 +128,7 @@ function Manage({ visit, patient }: { visit: Visit; patient: PatientScope }) {
 
   const done = (message: string) => {
     void queryClient.invalidateQueries({ queryKey: ['patient'] });
-    Alert.alert(message);
+    if(Platform.OS==='web')window.alert(message);else Alert.alert(message);
     router.back();
   };
 
@@ -180,17 +180,19 @@ function Manage({ visit, patient }: { visit: Visit; patient: PatientScope }) {
     );
   }
 
-  const confirmCancel = () =>
+  const confirmCancel = () => {
+    const submit = async () => {
+      if (await cancel.submit()) done(t('visits.cancelled'));
+    };
+    if (Platform.OS === 'web') {
+      if (window.confirm(t('visits.cancelText'))) void submit();
+      return;
+    }
     Alert.alert(t('visits.cancelTitle'), t('visits.cancelText'), [
       { text: t('common.back'), style: 'cancel' },
-      {
-        text: t('visits.cancel'),
-        style: 'destructive',
-        onPress: async () => {
-          if (await cancel.submit()) done(t('visits.cancelled'));
-        },
-      },
+      { text: t('visits.cancel'), style: 'destructive', onPress: submit },
     ]);
+  };
 
   const submitReschedule = async () => {
     if (await reschedule.submit()) {
