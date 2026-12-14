@@ -2,6 +2,7 @@
 
 from asyncio import Runner
 
+import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
@@ -28,10 +29,21 @@ class ClinicMyDoc(FakeMyDocClient):
         return Access(user_id, (RoleAccess("patient", (clinic,)),))
 
 
-def test_clinic_account_signs_in_beside_demo_profiles():
+@pytest.mark.parametrize(
+    ("demo", "login"),
+    [
+        (True, PHONE),
+        (True, PHONE[1:]),
+        (False, PHONE[1:]),
+        (False, "  +7 (700) 999-00-00 "),
+        (False, "8 700 999 00 00"),
+        (False, PHONE[2:]),
+    ],
+)
+def test_clinic_account_signs_in_beside_demo_profiles(demo, login):
     app = FastAPI()
     app.state.mydoc = ClinicMyDoc()
-    install_web(app, True)
+    install_web(app, demo)
     with Runner() as runner:
         http = AsyncClient(transport=ASGITransport(app=app), base_url=ORIGIN)
         try:
@@ -41,10 +53,12 @@ def test_clinic_account_signs_in_beside_demo_profiles():
 
             csrf = call("GET", "/web/session").json()["csrf"]
             head = {"Origin": ORIGIN, "X-CSRF-Token": csrf, "Idempotency-Key": "k1"}
-            wrong = {"login": PHONE, "role": "patient", "password": "nope"}
+            wrong = {"login": login, "role": "patient", "password": "nope"}
             assert call("POST", "/web/session", head, json=wrong).status_code == 401
 
-            body = {"login": PHONE, "role": "patient", "password": PASSWORD}
+            body = {"login": login, "role": "patient", "password": PASSWORD}
+            malformed = {**body, "login": "abc" + PHONE}
+            assert call("POST", "/web/session", head, json=malformed).status_code == 401
             session = call("POST", "/web/session", head, json=body)
             assert session.status_code == 200, session.text
             data = session.json()

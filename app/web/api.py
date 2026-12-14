@@ -40,6 +40,16 @@ class Login(BaseModel):
     role: Literal["patient", "doctor", "registrar", "manager", "helper"]
 
 
+def login_phone(value: str) -> str:
+    """Accept local phone notation without changing staff logins or passwords."""
+    phone = re.sub(r"[\s()-]", "", value)
+    if re.fullmatch(r"[78][0-9]{10}", phone):
+        return "+7" + phone[1:]
+    if re.fullmatch(r"7[0-9]{9}", phone):
+        return "+7" + phone
+    return phone if re.fullmatch(r"\+[1-9][0-9]{7,14}", phone) else value
+
+
 def live_staff(ws):
     if not isinstance(ws.live, LiveMyDocClient):
         return {}
@@ -450,11 +460,12 @@ def create_api(ws):
         if body.role in STAFF:
             user, live = check_staff(ws, body)
         elif body.role in ("patient", "doctor"):
+            phone = login_phone(body.login)
             user, live = None, not ws.demo
             if ws.demo:
                 try:
-                    phone = PHONES.get(body.login, body.login)
-                    user = await ws.client.authenticate(body.role, phone, password)
+                    demo_phone = PHONES.get(body.login, phone)
+                    user = await ws.client.authenticate(body.role, demo_phone, password)
                     if ws.shared:
                         live = any(
                             c.id == "md"
@@ -467,7 +478,7 @@ def create_api(ws):
             if live and user is None:
                 if ws.live is None:
                     raise HTTPException(401, "credentials")
-                user = await ws.live.authenticate(body.role, body.login, password)
+                user = await ws.live.authenticate(body.role, phone, password)
         else:
             raise HTTPException(401, "credentials")
         options = await choices(ws, user, live)
