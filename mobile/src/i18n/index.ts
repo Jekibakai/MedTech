@@ -16,6 +16,10 @@ function isLanguage(value: string | null | undefined): value is Language {
 
 /** Выбор пользователя → язык устройства → русский. */
 function initialLanguage(): Language {
+  if (process.env.EXPO_OS === 'web') {
+    const requested = new URLSearchParams(location.search).get('lang');
+    if (isLanguage(requested)) return requested;
+  }
   const saved = readSecureStringSync(SECURE_KEYS.language);
   if (isLanguage(saved)) return saved;
   const device = getLocales()[0]?.languageCode;

@@ -144,6 +144,8 @@ class DemoStore:
     # MYDOC_FAKE_SHOW_CODES: код врача и пароль нового пациента в stderr, мимо логов.
     # Только локальная проверка: настоящая МИС отправляет их в WhatsApp.
     show_codes: bool = False
+    drug_scan_branches: list[str] | None = None
+    voice_angime_branches: list[str] | None = None
 
     # Демо-пароли вымышлены. В реальном клиенте их проверяет только МИС.
     accounts: dict[str, tuple[str, str]] = field(

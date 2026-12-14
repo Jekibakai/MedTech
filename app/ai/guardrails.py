@@ -393,3 +393,16 @@ def check_grounded(text: str, sources: Iterable[str]) -> list[str]:
             violations.append("contact")
             break
     return violations
+
+
+_DRUG_ADVICE = re.compile(
+    r"\b(?:безопасн\w*|можно\s+принимать|это\s+аналог\w*|принимайте|назначаю"
+    r"|қауіпсіз\w*|қабылдауға\s+болады|бұл\s+балама\w*|ішіңіз\w*"
+    r"|safe\s+to\s+take|you\s+can\s+take)\b",
+    re.I,
+)
+
+
+def drug_claim_allowed(value: str) -> bool:
+    """В полях карточки и OCR недопустимы утверждения о безопасности или замене."""
+    return not (_DRUG_ADVICE.search(value) or _MEDICAL.search(value))

@@ -56,7 +56,7 @@
       [
         "expo-audio",
         {
-          "microphonePermission": "Запись приёма с согласия пациента / Пациенттің келісімімен қабылдауды жазу",
+          "microphonePermission": "MyDoc использует микрофон для разговора с Angime, записи приёма с согласия пациента и диктовки итога врача.",
           "enableBackgroundRecording": false,
           "enableBackgroundPlayback": false
         }
@@ -66,16 +66,17 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "MyDoc использует камеру для съёмки документов и сканирования QR-кода.",
-          "recordAudioAndroid": false
+          "cameraPermission": "MyDoc использует камеру для съёмки упаковок лекарств, документов и сканирования QR-кода.",
+          "recordAudioAndroid": false,
+          "microphonePermission": "MyDoc использует микрофон для разговора с Angime, записи приёма с согласия пациента и диктовки итога врача."
         }
       ],
       [
         "expo-image-picker",
         {
-          "cameraPermission": "MyDoc использует камеру для съёмки документов и сканирования QR-кода.",
-          "photosPermission": "MyDoc открывает галерею, чтобы вы выбрали снимок документа.",
-          "microphonePermission": false
+          "cameraPermission": "MyDoc использует камеру для съёмки упаковок лекарств, документов и сканирования QR-кода.",
+          "photosPermission": "MyDoc открывает галерею, чтобы вы выбрали снимок упаковки лекарства или документа.",
+          "microphonePermission": "MyDoc использует микрофон для разговора с Angime, записи приёма с согласия пациента и диктовки итога врача."
         }
       ],
       "expo-notifications",

@@ -11,6 +11,10 @@ import { addDays, formatDate, isoDate } from '@/domain/format';
 import { AppText, Button, Card, Field, Notice } from '@/ui/components';
 import { colors, radius, spacing } from '@/ui/theme';
 
+import { DrugEditor } from '@/followup/DrugEditor';
+import { drugPayload, type DrugForm } from '@/followup/drug';
+import { useLanguage } from '@/followup/Provider';
+
 import { type Doctor, useDoctorAction } from './data';
 import { DatePicker } from './DatePicker';
 import { ActionResult } from './ui';
@@ -95,6 +99,8 @@ function TrackForm({ d, visitId, prescription, onDone }: {
   const [requires, setRequires] = useState(false);
   const [local, setLocal] = useState<string>();
   const [done, setDone] = useState(false);
+  const [medication, setMedication] = useState<DrugForm>(null);
+  const { t: translate } = useLanguage();
 
   function submit() {
     const repeat_count = Number(count);
@@ -102,8 +108,10 @@ function TrackForm({ d, visitId, prescription, onDone }: {
     if (isoDate(due) < isoDate(new Date())) return setLocal(t('track.past'));
     if (!Number.isInteger(repeat_count) || repeat_count < 1 || repeat_count > 90) return setLocal(t('track.count'));
     if (!Number.isInteger(interval_days) || interval_days < 1 || interval_days > 365) return setLocal(t('track.interval'));
+    const drug = drugPayload(medication, translate);
+    if (typeof drug === 'string') return setLocal(drug);
     setLocal(undefined);
-    const body = { prescription, due_date: isoDate(due), requires_result: requires, repeat_count, interval_days };
+    const body = { ...(drug ? { drug } : {}), prescription, due_date: isoDate(due), requires_result: requires, repeat_count, interval_days };
     void action.execute(async (key, checking) => {
       // После обрыва связи сначала смотрим, не поставлено ли уже назначение, и только потом повторяем.
       const already = checking && (await queryClient.fetchQuery({
@@ -157,6 +165,8 @@ function TrackForm({ d, visitId, prescription, onDone }: {
           accessibilityLabel={t('track.result')}
           trackColor={{ true: colors.primary, false: colors.border }} />
       </View>
+      {d.can('drug_scan') && <DrugEditor prescription={prescription} value={medication}
+        disabled={action.locked} change={value => { setMedication(value); setLocal(undefined); action.clear(); }} />}
       {local && <Notice tone="error" text={local} />}
       <Button icon="alarm-outline" title={t('track.submit')} loading={action.busy} disabled={action.locked}
         onPress={submit} />

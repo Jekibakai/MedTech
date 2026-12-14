@@ -1,3 +1,4 @@
+import { router } from 'expo-router';
 import React, { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import { DuplicateCheck, useDuplicateCheck } from "../patient/DuplicateCheck";
@@ -263,6 +264,7 @@ export function Angime() {
   const plans = reply?.planner?.plans ?? [];
   return <>
     <Title>Angime</Title>
+    {features.includes("voice_angime") && <Button icon="mic" tone="secondary" label={t("Позвонить в клинику","Емханаға қоңырау шалу")} onPress={()=>router.push('/patient/voice')}/>}
     <Hint>{t("Помощник подбирает время записи по данным клиники. Медицинских советов не даёт.", "Көмекші емхана деректері бойынша жазылу уақытын таңдайды. Медициналық кеңес бермейді.")}</Hint>
     {!history.length && <Card><Label>{t("Напишите, к какому врачу или на какую услугу хотите записаться и когда удобно.",
       "Қай дәрігерге немесе қызметке және қашан жазылғыңыз келетінін жазыңыз.")}</Label></Card>}

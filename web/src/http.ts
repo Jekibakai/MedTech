@@ -9,7 +9,7 @@ export async function request<R>(session:Partial<Session>, url:string, body?:unk
    headers['Idempotency-Key']=key||crypto.randomUUID()
  }
  const res=await fetch('/api/v1'+url,{headers,method,body:JSON.stringify(body),cache:'no-store',
-   signal:AbortSignal.timeout(25000)})
+   signal:AbortSignal.timeout(url.startsWith('/clinic/radar')?120000:25000)})
  const data=await res.json().catch(()=>null)
  if(!res.ok)throw new Problem(res.status,data)
  return data

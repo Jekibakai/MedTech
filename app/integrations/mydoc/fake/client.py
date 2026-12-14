@@ -154,6 +154,16 @@ class FakeMyDocClient(
             raise InvalidCredentialsError
         return user_id
 
+    def _features(self, branch: str, grants: tuple[str, ...]) -> tuple[str, ...]:
+        disabled = set()
+        for feature, required, enabled in (
+            ("drug_scan", "care", self.drug_scan_branches),
+            ("voice_angime", "chat", self.voice_angime_branches),
+        ):
+            if required not in grants or (enabled is not None and branch not in enabled):
+                disabled.add(feature)
+        return tuple(item for item in grants if item not in disabled)
+
     @mis_call
     async def access(self, user_id: str) -> Access:
         roles = []
@@ -161,7 +171,9 @@ class FakeMyDocClient(
             clinics = []
             for clinic in self.clinics:
                 branches = tuple(
-                    BranchAccess(b.id, b.clinic_id, b.name, b.address, grants[b.id])
+                    BranchAccess(
+                        b.id, b.clinic_id, b.name, b.address, self._features(b.id, grants[b.id])
+                    )
                     for b in clinic.branches
                     if grants.get(b.id)
                 )
@@ -295,6 +307,8 @@ class FakeMyDocClient(
         )
         self.bookings.append(booking)
         self.taken.add(slot_id)
+        if callback := getattr(self, "on_booking", None):
+            callback(slot.branch_id)
         return booking
 
     @mis_call

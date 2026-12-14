@@ -7,6 +7,7 @@ from starlette.exceptions import HTTPException
 
 from app.integrations.mydoc.client import MyDocError
 from app.services.auth import SessionExpired
+from app.services.multipart import MediaRateLimit
 
 ERRORS = {
     "ai_unavailable": (
@@ -17,6 +18,7 @@ ERRORS = {
         422,
         "В записи не слышно речи. Запишите ещё раз или заполните поля вручную.",
     ),
+    "voice_too_long": (413, "Запишите сообщение не длиннее 30 секунд и не больше 5 МиБ."),
     "unsupported_audio": (415, "Выберите аудио M4A, WebM или WAV."),
     "external_ai_disabled": (
         403,
@@ -48,6 +50,12 @@ def error(code: str) -> JSONResponse:
 def install_handlers(app: FastAPI) -> None:
     @app.exception_handler(MyDocError)
     async def mydoc_error(request: Request, exc: MyDocError) -> JSONResponse:
+        if isinstance(exc, MediaRateLimit):
+            return JSONResponse(
+                {"error": {"code": exc.code, "message": "Повторите через минуту."}},
+                429,
+                {"Retry-After": "60"},
+            )
         return error(exc.code if exc.code in ERRORS else "mydoc_unavailable")
 
     @app.exception_handler(SessionExpired)

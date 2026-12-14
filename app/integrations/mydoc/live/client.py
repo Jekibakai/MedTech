@@ -69,7 +69,7 @@ log = logging.getLogger(__name__)
 
 CLINIC = "md"
 # "chat" — Angime (7.2): чат только читает расписание; запись создаёт кнопка через "booking".
-PATIENT_FEATURES = ("booking", "visits", "history", "documents", "chat", "payments")
+PATIENT_FEATURES = ("booking", "visits", "history", "documents", "chat", "voice_angime", "payments")
 DOCTOR_FEATURES = ("schedule", "visit_status", "chart", "protocols")
 # Статусы /journal → статусы визита шлюза.
 STATUSES = {1: "created", 2: "arrived", 3: "no_show", 4: "confirmed", 5: "confirmed"}
@@ -835,6 +835,8 @@ class LiveMyDocClient(FakeMyDocClient):
         booking = Booking(f"md-v-{data['id']}", slot, patient_id, "created", idempotency_key)
         self.live_keys[(patient_id, idempotency_key)] = booking
         self._upsert(booking)
+        if callback := getattr(self, "on_booking", None):
+            callback(slot.branch_id)
         return booking
 
     async def find_booking(self, *, patient_id: str, idempotency_key: str) -> Booking | None:
@@ -859,6 +861,8 @@ class LiveMyDocClient(FakeMyDocClient):
                 found = replace(booking, slot=pending, idempotency_key=idempotency_key)
                 self.live_keys[key] = found
                 self.live_pending.pop(key, None)
+                if callback := getattr(self, "on_booking", None):
+                    callback(found.slot.branch_id)
                 return found
         return None
 

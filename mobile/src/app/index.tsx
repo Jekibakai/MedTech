@@ -6,8 +6,8 @@ import { type SessionState, useSession } from '@/session/store';
 import { colors } from '@/ui/theme';
 
 const links = {
-  patient:{booking:'/patient/booking',chat:'/patient/chat',records:'/patient/records',treatment:'/patient/treatment',trends:'/patient/trends',family:'/patient/family',payments:'/patient/payments'},
-  doctor:{schedule:'/doctor/schedule',patients:'/doctor/patients',services:'/doctor/services'},
+  patient:{voice:'/patient/voice',stage3:{pathname:'/patient/followup',params:{page:JSON.stringify({name:'stage3'})}},booking:'/patient/booking',chat:'/patient/chat',records:'/patient/records',treatment:'/patient/treatment',trends:'/patient/trends',family:'/patient/family',payments:'/patient/payments'},
+  doctor:{stage3:{pathname:'/doctor/followup',params:{page:JSON.stringify({name:'stage3'})}},schedule:'/doctor/schedule',patients:'/doctor/patients',services:'/doctor/services'},
 } as const;
 const requested=process.env.EXPO_OS==='web'?new URLSearchParams(location.search).get('open'):null;
 let consumed=false;

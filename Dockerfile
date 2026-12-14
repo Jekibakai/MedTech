@@ -22,7 +22,7 @@ RUN pip install --no-cache-dir uv==0.13.9 && uv sync --locked --no-dev --no-inst
 FROM python:3.12-slim
 WORKDIR /srv
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    util-linux poppler-utils fonts-dejavu-core heif-thumbnailer libheif-plugin-libde265 \
+    ffmpeg util-linux poppler-utils fonts-dejavu-core heif-thumbnailer libheif-plugin-libde265 \
     tesseract-ocr tesseract-ocr-eng tesseract-ocr-rus tesseract-ocr-kaz \
     && rm -rf /var/lib/apt/lists/*
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PATH="/srv/.venv/bin:$PATH"

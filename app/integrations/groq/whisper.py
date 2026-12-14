@@ -24,7 +24,7 @@ class WhisperTranscriber:
     timeout_seconds: float = 60.0
     transport: httpx.AsyncBaseTransport | None = None
 
-    async def transcribe(self, media_type: str, data: bytes, language: str) -> list[Segment]:
+    async def transcribe(self, media_type: str, data: bytes, language: str | None) -> list[Segment]:
         name = "audio." + EXTENSIONS.get(media_type, "bin")
         try:
             async with httpx.AsyncClient(
@@ -36,7 +36,7 @@ class WhisperTranscriber:
                     files={"file": (name, data, media_type)},
                     data={
                         "model": self.model,
-                        "language": language,
+                        **({"language": language} if language else {}),
                         "response_format": "verbose_json",
                         "temperature": "0",
                     },

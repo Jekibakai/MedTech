@@ -27,6 +27,7 @@ DOCTOR_FEATURES = (
     "chart",
     "protocols",
     "care",
+    "drug_scan",
     "messages",
     "shared_documents",
 )

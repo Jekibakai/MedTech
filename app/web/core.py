@@ -4,20 +4,24 @@ import asyncio
 import json
 import secrets
 import sqlite3
-from dataclasses import dataclass
-from datetime import datetime
+from dataclasses import dataclass, replace
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Annotated
 from uuid import uuid4
 
 from fastapi import Depends, HTTPException, Request
 
+from app.core.config import get_settings
 from app.integrations.mydoc.client import InvalidCredentialsError
 from app.integrations.mydoc.fake import FakeMyDocClient
+from app.integrations.mydoc.fake.care_store import seed_drug
 from app.integrations.mydoc.fake.patient import PATIENT_FEATURES
 from app.integrations.mydoc.fake.store import ALMATY
 from app.integrations.mydoc.models import Booking, Slot
+from app.integrations.mydoc.radar import seed as seed_radar
 from app.services.auth import Sessions
+from app.services.radar import Radar
 
 EXTRA = ("nurlan", "dina", "arman", "madina")
 STAFF = {"registrar", "manager", "helper"}
@@ -62,11 +66,18 @@ def fixtures(client=None) -> FakeMyDocClient:
         next(s.price for s in client.services if s.id == "arai-therapist"),
     )
     client.slots.append(slot)
+    # Свободные окна для запроса «ертең таңертең» на часах демо-МИС.
+    for hour, minute in ((10, 30), (11, 0)):
+        start = (client.now + timedelta(days=1)).replace(hour=hour, minute=minute)
+        client.slots.append(replace(slot, id=f"s-arai-{start:%m%d-%H%M}", start=start))
     client.taken.add(slot.id)
     client.bookings.append(Booking("demo-control-23", slot, "aliya", "confirmed", "control"))
     clinical.seed_clinical(client)
+    seed_drug(client)
     booking.seed(client)
     travel.seed(client)
+    if "arai-center" in get_settings().radar_branches:
+        seed_radar(client)
     return client
 
 
@@ -103,6 +114,7 @@ class Workspace:
         else:
             self.client = fixtures() if demo else self.live
             self.demo_now = None
+        self.radar = Radar(self, get_settings())
 
     @property
     def clock(self):
@@ -122,10 +134,16 @@ class Workspace:
             fresh = fixtures()
             fresh.faults.update(self.client.faults)
             fresh.show_codes = self.client.show_codes
+            fresh.drug_scan_branches = self.client.drug_scan_branches
+            fresh.voice_angime_branches = self.client.voice_angime_branches
             fresh.care.policies.update(self.client.care.policies)
             self.client.__dict__.update(vars(fresh))
         else:
             self.client = fixtures()
+        self.client.on_booking = self.radar.refresh
+        self.radar.attempts.clear()
+        self.radar.settings.clear()
+        self.radar.history.clear()
         box = angime.inbox_of(self.gateway.state)
         box.reset()
         if isinstance(getattr(self.gateway.state, "mydoc", None), FakeMyDocClient):

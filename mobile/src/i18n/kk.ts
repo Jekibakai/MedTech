@@ -103,6 +103,8 @@ export const kk: Translations = {
   },
   features: {
     compare_visits: 'Қабылдауларды салыстыру',
+    drug_scan: 'Дәріні тексеру',
+    voice_angime: 'Дауыстық Angime',
     care: 'Ем жоспары',
     messages: 'Хабарламалар',
     shared_documents: 'Ортақ құжаттар',

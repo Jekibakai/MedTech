@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { Option, VerifiedOffer } from '@/patient/ChatOffer';
 import { router } from 'expo-router';
 import { type ComponentRef, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -9,12 +9,9 @@ import { api, unwrap } from '@/api/client';
 import { ApiError } from '@/api/errors';
 import type { components } from '@/api/schema';
 import { MOCK_API_URL, PATIENT_DEMO } from '@/config';
-import { formatDateTime, formatMoney } from '@/domain/format';
 import { currentLanguage } from '@/i18n';
 import { usePatient } from '@/patient/data';
-import { matchesOffer, priced } from '@/patient/extra/guards';
-import { exampleOffers, preview, type Offer, type Preview } from '@/patient/extra/schedule';
-import { QueryState } from '@/patient/ui';
+import { exampleOffers, type Offer, type Preview } from '@/patient/extra/schedule';
 import { AppText, Button, Card, Field, LanguageSwitch, Notice } from '@/ui/components';
 import { errorText } from '@/ui/errorText';
 import { colors, spacing } from '@/ui/theme';
@@ -77,6 +74,9 @@ export default function Chat() {
       <ScrollView ref={scroll} contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled"
         onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: true })}>
         <LanguageSwitch />
+        {patient.has('voice_angime') && <Button variant="secondary" icon="mic-outline"
+          title={currentLanguage()==='kk'?'Емханаға қоңырау шалу':'Позвонить в клинику'}
+          onPress={()=>router.push('/patient/voice')}/>}
         {MOCK_API_URL && <Notice text={t('extra.mockChat')} />}
         <Card style={styles.theirs}><AppText>{t('extra.ask')}</AppText></Card>
         {!messages.length && <Button variant="secondary" title={t('extra.sample')} disabled={sending}
@@ -107,43 +107,6 @@ export default function Chat() {
         </View>
       )}
     </KeyboardAvoidingView>
-  );
-}
-
-function VerifiedOffer({ offer }: { offer: Offer }) {
-  const { t } = useTranslation();
-  const { options } = usePatient();
-  const option = options.find(o => o.clinicId === offer.clinic_id && o.branchId === offer.branch_id &&
-    o.branch.features.includes('booking'));
-  const check = useQuery({
-    queryKey: ['patient', 'offer', offer.clinic_id, offer.branch_id, offer.slot_id],
-    enabled: !!option && !!offer.slot_id && priced(offer.price),
-    queryFn: () => preview(option!, offer.slot_id),
-  });
-  if (!option || !offer.slot_id || !priced(offer.price)) return <Notice text={t('extra.verify')} />;
-  if (check.error instanceof ApiError && check.error.code === 'slot_taken') return <Notice text={t('booking.slotTaken')} />;
-  return (
-    <QueryState query={check}>
-      {data => matchesOffer(offer, data) ? <Option data={data} /> : <Notice text={t('extra.verify')} />}
-    </QueryState>
-  );
-}
-
-function Option({ data }: { data: Preview }) {
-  const { t } = useTranslation();
-  const { slot } = data;
-  return (
-    <Card>
-      <AppText variant="subtitle">{formatDateTime(slot.start)} · {formatMoney(slot.price) ?? t('booking.priceUnknown')}</AppText>
-      <AppText>{data.clinic} · {data.branch}</AppText>
-      <AppText muted>{data.doctor} · {data.service}</AppText>
-      {priced(slot.price) ? (
-        <Button title={t('extra.select')} onPress={() => router.push({
-          pathname: '/patient/booking/confirm',
-          params: { slotId: slot.id, clinicId: slot.clinic_id, branchId: slot.branch_id, source: 'chat' },
-        })} />
-      ) : <Notice text={t('extra.verify')} />}
-    </Card>
   );
 }
 

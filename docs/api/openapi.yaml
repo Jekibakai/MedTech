@@ -4160,6 +4160,204 @@ paths:
         content:
           application/octet-stream:
             schema: {type: string, format: binary}
+  /api/v1/chat/transcribe:
+    post:
+      tags:
+      - Чат
+      summary: Расшифровать голосовой запрос Angime до 30 секунд и 5 МиБ
+      operationId: chatTranscribe
+      security:
+      - HTTPBearer: []
+      parameters:
+      - $ref: '#/components/parameters/Role'
+      - $ref: '#/components/parameters/ClinicId'
+      - $ref: '#/components/parameters/BranchId'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatTranscript'
+        '422':
+          $ref: '#/components/responses/Validation'
+        '401':
+          $ref: '#/components/responses/Expired'
+        '403':
+          $ref: '#/components/responses/Denied'
+        '503':
+          description: Провайдер недоступен
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Превышен лимит запросов за минуту (too_many_attempts)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Превышен лимит длительности или размера (voice_too_long)
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+              - audio
+              properties:
+                audio:
+                  type: string
+                  format: binary
+                language:
+                  type: string
+                  enum:
+                  - ru
+                  - kk
+  /api/v1/chat/speak:
+    post:
+      tags:
+      - Чат
+      summary: Озвучить последний ответ Angime
+      operationId: chatSpeak
+      security:
+      - HTTPBearer: []
+      parameters:
+      - $ref: '#/components/parameters/Role'
+      - $ref: '#/components/parameters/ClinicId'
+      - $ref: '#/components/parameters/BranchId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SpeakRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            audio/mpeg:
+              schema:
+                type: string
+                format: binary
+        '422':
+          $ref: '#/components/responses/Validation'
+        '401':
+          $ref: '#/components/responses/Expired'
+        '403':
+          $ref: '#/components/responses/Denied'
+        '503':
+          description: Провайдер недоступен
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Превышен лимит запросов за минуту (too_many_attempts)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/doctor/prescriptions/parse-drug:
+    post:
+      tags:
+      - Проверка лекарства
+      summary: Разобрать текст назначения в черновик для проверки врачом
+      operationId: parseDrug
+      security:
+      - HTTPBearer: []
+      parameters:
+      - $ref: '#/components/parameters/Role'
+      - $ref: '#/components/parameters/ClinicId'
+      - $ref: '#/components/parameters/BranchId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DrugText'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DrugDraft'
+        '422':
+          $ref: '#/components/responses/Validation'
+        '401':
+          $ref: '#/components/responses/Expired'
+        '403':
+          $ref: '#/components/responses/Denied'
+        '503':
+          description: Провайдер недоступен
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/patient/prescriptions/{id}/scan:
+    post:
+      tags:
+      - Проверка лекарства
+      summary: Сравнить упаковку с назначением по фотографии JPEG или PNG до 10 МиБ
+      operationId: scanDrug
+      security:
+      - HTTPBearer: []
+      parameters:
+      - $ref: '#/components/parameters/ScanId'
+      - $ref: '#/components/parameters/Role'
+      - $ref: '#/components/parameters/ClinicId'
+      - $ref: '#/components/parameters/BranchId'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DrugResult'
+        '422':
+          $ref: '#/components/responses/Validation'
+        '401':
+          $ref: '#/components/responses/Expired'
+        '403':
+          $ref: '#/components/responses/Denied'
+        '503':
+          description: Провайдер недоступен
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Превышен лимит запросов за минуту (too_many_attempts)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/CareConflict'
+        '413':
+          description: Размер фото превышает 10 МиБ
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+              - photo
+              properties:
+                photo:
+                  type: string
+                  format: binary
+                language:
+                  type: string
+                  enum:
+                  - ru
+                  - kk
 components:
   schemas:
     Access:
@@ -5250,6 +5448,10 @@ components:
           type: string
         doctor_name:
           type: string
+        drug:
+          anyOf:
+          - $ref: '#/components/schemas/DrugCard'
+          - type: 'null'
         id:
           type: string
         protocol_id:
@@ -5378,18 +5580,42 @@ components:
       - occurrence
     TrackPrescription:
       properties:
-        prescription: {type: string, maxLength: 4000, minLength: 1}
-        due_date: {type: string, format: date}
-        requires_result: {type: boolean}
+        prescription:
+          type: string
+          maxLength: 4000
+          minLength: 1
+        drug:
+          anyOf:
+          - $ref: '#/components/schemas/DrugCard'
+          - type: 'null'
+        due_date:
+          type: string
+          format: date
+        requires_result:
+          type: boolean
         service_id:
           anyOf:
-          - {type: string, maxLength: 160, minLength: 1, pattern: ^\S+$}
-          - {type: 'null'}
-        repeat_count: {type: integer, maximum: 90.0, minimum: 1.0, default: 1}
-        interval_days: {type: integer, maximum: 365.0, minimum: 1.0, default: 1}
+          - type: string
+            maxLength: 160
+            minLength: 1
+            pattern: ^\S+$
+          - type: 'null'
+        repeat_count:
+          type: integer
+          maximum: 90.0
+          minimum: 1.0
+          default: 1
+        interval_days:
+          type: integer
+          maximum: 365.0
+          minimum: 1.0
+          default: 1
       additionalProperties: false
       type: object
-      required: [prescription, due_date, requires_result]
+      required:
+      - prescription
+      - due_date
+      - requires_result
       description: Врач явно указывает назначение из публикации, срок и условия контроля.
     Answer:
       properties:
@@ -5714,21 +5940,53 @@ components:
       title: Preparation
     PublishPrescription:
       properties:
-        prescription: {type: string, maxLength: 4000, minLength: 1}
-        due_date: {type: string, format: date}
-        requires_result: {type: boolean}
+        prescription:
+          type: string
+          maxLength: 4000
+          minLength: 1
+        drug:
+          anyOf:
+          - $ref: '#/components/schemas/DrugCard'
+          - type: 'null'
+        due_date:
+          type: string
+          format: date
+        requires_result:
+          type: boolean
         service_id:
           anyOf:
-          - {type: string, maxLength: 160, minLength: 1, pattern: ^\S+$}
-          - {type: 'null'}
-        repeat_count: {type: integer, maximum: 90.0, minimum: 1.0, default: 1}
-        interval_days: {type: integer, maximum: 365.0, minimum: 1.0, default: 1}
-        expected_version: {type: integer, minimum: 1.0}
-        confirmed: {type: boolean}
-        preview_id: {type: string, pattern: '^[a-f0-9]{64}$'}
+          - type: string
+            maxLength: 160
+            minLength: 1
+            pattern: ^\S+$
+          - type: 'null'
+        repeat_count:
+          type: integer
+          maximum: 90.0
+          minimum: 1.0
+          default: 1
+        interval_days:
+          type: integer
+          maximum: 365.0
+          minimum: 1.0
+          default: 1
+        expected_version:
+          type: integer
+          minimum: 1.0
+        confirmed:
+          type: boolean
+        preview_id:
+          type: string
+          pattern: ^[a-f0-9]{64}$
       additionalProperties: false
       type: object
-      required: [prescription, due_date, requires_result, expected_version, confirmed, preview_id]
+      required:
+      - prescription
+      - due_date
+      - requires_result
+      - expected_version
+      - confirmed
+      - preview_id
     Question:
       properties:
         primary: {type: boolean, title: Primary, default: false}
@@ -7019,6 +7277,289 @@ components:
       type: object
       required: [action, minutes_until_free]
       title: Estimate
+    ChatTranscript:
+      properties:
+        text:
+          type: string
+        language:
+          type: string
+          enum:
+          - ru
+          - kk
+      type: object
+      required:
+      - text
+      - language
+    DrugCard:
+      properties:
+        inn:
+          type: string
+          maxLength: 160
+          minLength: 1
+        strength:
+          type: string
+          maxLength: 160
+          minLength: 1
+        form:
+          type: string
+          maxLength: 160
+          minLength: 1
+        release:
+          anyOf:
+          - type: string
+            maxLength: 160
+            minLength: 1
+          - type: 'null'
+        allowed_brands:
+          items:
+            type: string
+            maxLength: 160
+            minLength: 1
+          type: array
+          maxItems: 20
+        generic_ok:
+          type: boolean
+          default: true
+        regimen:
+          type: string
+          maxLength: 160
+          minLength: 1
+        duration_days:
+          anyOf:
+          - type: integer
+            maximum: 3650.0
+            minimum: 1.0
+          - type: 'null'
+        notes:
+          anyOf:
+          - type: string
+            maxLength: 160
+            minLength: 1
+          - type: 'null'
+      additionalProperties: false
+      type: object
+      required:
+      - inn
+      - strength
+      - form
+      - regimen
+    DrugDraft:
+      properties:
+        inn:
+          anyOf:
+          - type: string
+            maxLength: 160
+            minLength: 1
+          - type: 'null'
+        strength:
+          anyOf:
+          - type: string
+            maxLength: 160
+            minLength: 1
+          - type: 'null'
+        form:
+          anyOf:
+          - type: string
+            maxLength: 160
+            minLength: 1
+          - type: 'null'
+        release:
+          anyOf:
+          - type: string
+            maxLength: 160
+            minLength: 1
+          - type: 'null'
+        allowed_brands:
+          items:
+            type: string
+            maxLength: 160
+            minLength: 1
+          type: array
+        generic_ok:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+        regimen:
+          anyOf:
+          - type: string
+            maxLength: 160
+            minLength: 1
+          - type: 'null'
+        duration_days:
+          anyOf:
+          - type: integer
+            maximum: 3650.0
+            minimum: 1.0
+          - type: 'null'
+        notes:
+          anyOf:
+          - type: string
+            maxLength: 160
+            minLength: 1
+          - type: 'null'
+      additionalProperties: false
+      type: object
+      required:
+      - inn
+      - strength
+      - form
+      - release
+      - allowed_brands
+      - generic_ok
+      - regimen
+      - duration_days
+      - notes
+      description: Обязательные ключи для Structured Outputs, пустые значения заполняет врач.
+    DrugResult:
+      properties:
+        recognized:
+          $ref: '#/components/schemas/Scan'
+        verdict:
+          type: string
+          enum:
+          - match
+          - clarify
+          - mismatch
+        reasons:
+          items:
+            type: string
+          type: array
+        message:
+          type: string
+        disclaimer:
+          type: string
+      type: object
+      required:
+      - recognized
+      - verdict
+      - reasons
+      - message
+      - disclaimer
+    DrugText:
+      properties:
+        text:
+          type: string
+          maxLength: 4000
+          minLength: 1
+      additionalProperties: false
+      type: object
+      required:
+      - text
+    ReadingConfidence:
+      properties:
+        brand:
+          type: number
+          maximum: 1.0
+          minimum: 0.0
+        inn:
+          type: number
+          maximum: 1.0
+          minimum: 0.0
+        strength:
+          type: number
+          maximum: 1.0
+          minimum: 0.0
+        form:
+          type: number
+          maximum: 1.0
+          minimum: 0.0
+        release:
+          type: number
+          maximum: 1.0
+          minimum: 0.0
+        expiry:
+          type: number
+          maximum: 1.0
+          minimum: 0.0
+        other_active:
+          type: number
+          maximum: 1.0
+          minimum: 0.0
+      additionalProperties: false
+      type: object
+      required:
+      - brand
+      - inn
+      - strength
+      - form
+      - release
+      - expiry
+      - other_active
+    Scan:
+      properties:
+        brand:
+          anyOf:
+          - type: string
+            maxLength: 160
+            minLength: 1
+          - type: 'null'
+        inn:
+          anyOf:
+          - type: string
+            maxLength: 160
+            minLength: 1
+          - type: 'null'
+        strength:
+          anyOf:
+          - type: string
+            maxLength: 160
+            minLength: 1
+          - type: 'null'
+        form:
+          anyOf:
+          - type: string
+            maxLength: 160
+            minLength: 1
+          - type: 'null'
+        release:
+          anyOf:
+          - type: string
+            maxLength: 160
+            minLength: 1
+          - type: 'null'
+        expiry:
+          anyOf:
+          - type: string
+            maxLength: 160
+            minLength: 1
+          - type: 'null'
+        other_active:
+          anyOf:
+          - items:
+              type: string
+              maxLength: 160
+              minLength: 1
+            type: array
+          - type: 'null'
+        confidence:
+          $ref: '#/components/schemas/ReadingConfidence'
+      additionalProperties: false
+      type: object
+      required:
+      - brand
+      - inn
+      - strength
+      - form
+      - release
+      - expiry
+      - other_active
+      - confidence
+    SpeakRequest:
+      properties:
+        text:
+          type: string
+          maxLength: 1000
+          minLength: 1
+        language:
+          type: string
+          enum:
+          - ru
+          - kk
+      additionalProperties: false
+      type: object
+      required:
+      - text
+      - language
   securitySchemes:
     HTTPBearer: {type: http, scheme: bearer}
   parameters:
@@ -7283,6 +7824,15 @@ components:
         type: integer
         minimum: 1
         default: 1
+    ScanId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 160
+        pattern: ^\S+$
   responses:
     AudioTooLarge:
       description: Размер аудио превышает 10 МиБ.

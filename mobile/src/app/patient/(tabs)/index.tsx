@@ -12,7 +12,7 @@ import { colors, spacing } from '@/ui/theme';
 
 /** 3.1 Главная: приветствие, ближайший приём, запись, быстрый доступ к разделам. */
 export default function PatientHome() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const patient = usePatient();
   const home = useHome(patient);
   const { width, fontScale } = useWindowDimensions();
@@ -37,6 +37,9 @@ export default function PatientHome() {
                 onPress={() => router.push('/patient/chat')} />
             )}
           </View>
+          {patient.has('voice_angime') && <Button icon="mic-outline" variant="secondary"
+            title={i18n.language==='kk'?'Емханаға қоңырау шалу':'Позвонить в клинику'}
+            onPress={()=>router.push('/patient/voice')}/>}
         </View>
         <View style={wide && styles.column}>
           <QueryState query={home}>

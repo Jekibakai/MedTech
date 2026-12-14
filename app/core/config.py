@@ -34,6 +34,20 @@ class LiveAccountSettings(BaseModel):
     branches: list[int] = []
 
 
+class RadarAccount(BaseModel):
+    login: str = Field(min_length=1, max_length=100)
+    password: SecretStr = Field(min_length=1)
+    role: Literal["manager", "registrar"]
+    branches: list[int] = Field(min_length=1)
+
+    @field_validator("login")
+    @classmethod
+    def distinct_from_demo(cls, value: str) -> str:
+        if value.strip().casefold() in {"manager", "registrar", "helper"} or not value.strip():
+            raise ValueError("Use a distinct login for MD staff")
+        return value.strip()
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
@@ -109,6 +123,15 @@ class Settings(BaseSettings):
     green_api_url: str = ""
     green_api_instance_id: str = ""
     green_api_token: SecretStr | None = None
+
+    green_webhook_secret: SecretStr | None = None
+    radar_accounts: list[RadarAccount] = []
+    radar_branches: list[str] = ["arai-center"]
+    # None — все филиалы с правом МИС, [] — выключено.
+    drug_scan_branches: list[str] | None = None
+    voice_angime_branches: list[str] | None = None
+    yandex_tts_api_key: SecretStr | None = None
+    yandex_tts_voice: str = "saule"
 
     # --- лимиты ИИ (как в Angime) ---
     ai_max_steps: int = 6

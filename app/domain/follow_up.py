@@ -6,6 +6,8 @@ from typing import Annotated, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
+from app.domain.drug_check import DrugCard
+
 Identifier = Annotated[str, StringConstraints(min_length=1, max_length=160, pattern=r"^\S+$")]
 Text = Annotated[str, StringConstraints(min_length=1, max_length=4000)]
 Topic = Literal["recommendation", "prescription", "result", "change"]
@@ -41,6 +43,7 @@ class TrackPrescription(Input):
     """Врач явно указывает назначение из публикации, срок и условия контроля."""
 
     prescription: Text
+    drug: DrugCard | None = None
     due_date: date
     requires_result: bool
     service_id: Identifier | None = None
@@ -303,6 +306,7 @@ class CheckIn(BaseModel):
 
 
 class Task(Source):
+    drug: DrugCard | None = None
     id: str
     protocol_id: str
     prescription: str

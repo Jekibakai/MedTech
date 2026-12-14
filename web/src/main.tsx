@@ -3,11 +3,13 @@ import {useState,useEffect,useRef,type ComponentType} from 'react'
 import {createRoot} from 'react-dom/client'
 import {CalendarDays,FlaskConical,ClipboardList,Bus,HeartHandshake,Clock3,ListChecks,UserRoundX,ChartColumn,SlidersHorizontal,Bell,ChevronDown,LogOut,Menu,X,Sparkles,Building2,RotateCcw,RefreshCw,ArrowRight,Bot} from 'lucide-react'
 import Login,{Brand,names,roles} from './Login'
-import {AppContext,describe,Problem,useQuery,useApp,type T,type Session,type Api} from './core'
+import {AppContext,staffPage,describe,Problem,useQuery,useApp,type T,type Session,type Api} from './core'
 import Booking from './Booking'
 import Clinical from './Clinical'
 import Demand from './Demand'
 import Angime from './Angime'
+import Radar from './Radar'
+import {Radar as RadarIcon} from 'lucide-react'
 import Travel from './Travel'
 import '@fontsource-variable/manrope'
 import './style.css'
@@ -24,8 +26,8 @@ function pages(t:T):Record<string,Nav[]>{
  ['/patient/trip',t('За один приезд','Бір сапарда'),Bus,Travel],
  ['/patient/helpers',t('Помощь близкого','Жақынның көмегі'),HeartHandshake,Travel]],
  doctor:[['/doctor/tasks',t('Приёмы и задачи','Қабылдаулар мен тапсырмалар'),ListChecks,Clinical],['/doctor/visits/demo-visit-16',t('Приём пациента','Пациентті қабылдау'),CalendarDays,Clinical]],
- registrar:[['/clinic/queue',t('Заявки','Өтінімдер'),ClipboardList,Booking],['/clinic/changes',t('Замены и переносы','Ауыстырулар'),UserRoundX,Booking],['/clinic/angime',t('Диалоги Angime','Angime диалогтары'),Bot,Angime]],
- manager:[['/clinic/demand',t('Спрос без записи','Жазылмаған сұраныс'),ChartColumn,Demand],['/clinic/settings',t('Правила лаборатории','Зертхана ережелері'),SlidersHorizontal,Booking],['/clinic/angime',t('Angime: режим и эффект','Angime: режим және нәтиже'),Bot,Angime]],
+ registrar:[['/clinic/radar',t('Радар неявок','Келмеу қаупі'),RadarIcon,Radar],['/clinic/queue',t('Заявки','Өтінімдер'),ClipboardList,Booking],['/clinic/changes',t('Замены и переносы','Ауыстырулар'),UserRoundX,Booking],['/clinic/angime',t('Диалоги Angime','Angime диалогтары'),Bot,Angime]],
+ manager:[['/clinic/radar',t('Радар неявок','Келмеу қаупі'),RadarIcon,Radar],['/clinic/demand',t('Спрос без записи','Жазылмаған сұраныс'),ChartColumn,Demand],['/clinic/settings',t('Правила лаборатории','Зертхана ережелері'),SlidersHorizontal,Booking],['/clinic/angime',t('Angime: режим и эффект','Angime: режим және нәтиже'),Bot,Angime]],
  helper:[['/helper',t('Помощь близкому','Жақынға көмек'),HeartHandshake,Travel]]}
 }
 
@@ -69,7 +71,7 @@ function Guide({nav,title}:{nav:Nav[],title:string}){
  <small>{t("Режим без генерации текста","Мәтін генерациясынсыз режим")}</small></div>}</>
 }
 
-function CareMenu({role,t}:{role:string,t:T}){
+function CareMenu({role,t,features=[]}:{role:string,t:T,features?:string[]}){
  const links=role==='patient'?[
   ['booking','Запись к врачу','Дәрігерге жазылу'],['chat','Чат Angime','Angime чаты'],
   ['records','Медкарта и документы','Медкарта және құжаттар'],['treatment','Лечение','Емдеу'],
@@ -78,12 +80,17 @@ function CareMenu({role,t}:{role:string,t:T}){
   ['schedule','Расписание и протокол','Кесте және хаттама'],['patients','Пациенты','Пациенттер'],['services','Сервисы врача','Дәрігер қызметтері']
  ]:[]
  if(!links.length)return null
+ if(features.includes('voice_angime')) links.unshift(['voice','Позвонить в клинику','Емханаға қоңырау шалу'])
+ if(features.includes('drug_scan')) links.unshift(['stage3',role==='patient'?'Проверить лекарство':'Карточка препарата',role==='patient'?'Дәріні тексеру':'Дәрі картасы'])
  return <details className="care"><summary>{t('Медицинские сервисы','Медициналық қызметтер')}</summary>
- <nav>{links.map(([key,ru,kk])=><button key={key} onClick={()=>location.assign('/care/?open='+key)}>{t(ru,kk)}</button>)}</nav></details>
+ <nav>{links.map(([key,ru,kk])=><button key={key} onClick={()=>location.assign('/care/?open='+key+'&lang='+t('ru','kk'))}>{t(ru,kk)}</button>)}</nav></details>
 }
 
 function Cabinet({session:s,change,language,t,leave}:{session:Session,change:(s:Session)=>void,language:React.ReactNode,t:T,leave:()=>void}){
- const nav=pages(t)[s.role],opt=s.options.find(o=>o.role===s.role&&o.branch===s.branch&&o.clinic===s.clinic)!
+ const opt=s.options.find(o=>o.role===s.role&&o.branch===s.branch&&o.clinic===s.clinic)!
+ const all=pages(t)[s.role]
+ const allowed=all.filter(([path])=>staffPage(path,opt.features))
+ const nav=allowed.length?allowed:all
  const enabled=!!opt.features.length
  const resolve=(p:string)=>nav.find(n=>n[0]===p||n[0].startsWith('/doctor/visits/')&&/^\/doctor\/visits\/[\w-]+$/.test(p))
  const [path,setPath]=useState(resolve(location.pathname)&&enabled?location.pathname:nav[0][0])
@@ -164,7 +171,7 @@ function Cabinet({session:s,change,language,t,leave}:{session:Session,change:(s:
  <aside className={'side '+(drawer?'visible':'')}><div className="between"><Brand/><button className="icon link on-mobile" aria-label={t('Закрыть','Жабу')} onClick={()=>menu(false)}><X size={18}/></button></div>
  <div className="identity"><div className={'avatar '+s.role}>{name[0]}</div><div><strong>{name}</strong><small>{roles(t)[s.role]}</small></div></div>
  <nav>{(enabled?nav:nav.slice(0,1)).map(([url,title,Icon])=><button key={url} onClick={()=>go(url)} aria-current={item[0]===url?'page':undefined}><Icon size={20}/>{title}</button>)}</nav>
- {s.support?.care_web?<CareMenu role={s.role} t={t}/>:['patient','doctor'].includes(s.role)&&
+ {s.support?.care_web?<CareMenu role={s.role} t={t} features={opt.care_features}/>:['patient','doctor'].includes(s.role)&&
  <small role="status">{t('Медицинские сервисы появятся после обновления сервера.','Медициналық қызметтер сервер жаңартылғаннан кейін қолжетімді болады.')}</small>}
  <div className="foot stack">
  {s.demo&&s.role==='manager'&&<details><summary>{t("Управление демо","Демоны басқару")}</summary><p>{clock.slice(0,16).replace('T',' ')}</p>
@@ -179,7 +186,7 @@ function Cabinet({session:s,change,language,t,leave}:{session:Session,change:(s:
     const {role,branch,clinic}=s.options[+e.target.value]
     run(async()=>{const next=await request<Session>(s,'/web/context',{role,branch,clinic});history.replaceState(null,'','/');change(next)})
  }}>{s.options.map((o,i)=><option key={i} value={i}>{roles(t)[o.role]} · {o.name} · {o.title}</option>)}</select></label>
- {language}{enabled&&<Inbox/>}
+ {language}{enabled&&s.demo&&<Inbox/>}
  </header>
  <main className="content stack">
  <div className="between"><div className="row muted small"><span className="badge amber">{s.demo?t('Демо','Демо'):'MyDoc'}</span>

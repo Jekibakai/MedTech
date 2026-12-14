@@ -3,7 +3,9 @@ import { API_URL } from '@/config';
 
 type Availability = 'pending' | 'ready' | 'offline' | 'outdated' | 'disabled';
 
-export function useAvailability(enabled = true) {
+export function useAvailability(enabled = true, includeLive = false) {
+  const [live, setLive] = useState(false);
+  const [demo, setDemo] = useState(false);
   const [status, set] = useState<Availability>('pending');
   const [attempt, repeat] = useState(0);
   useEffect(() => {
@@ -21,7 +23,13 @@ export function useAvailability(enabled = true) {
         if (!response.ok) throw Error('gateway');
         const { support } = await response.json();
         if (!(support?.clinic_api >= 1)) return 'outdated' as const;
-        return support.staff_demo ? ('ready' as const) : ('disabled' as const);
+        if (alive) {
+          setLive(!!support.staff_live);
+          setDemo(!!support.staff_demo);
+        }
+        return support.staff_demo || (includeLive && support.staff_live)
+          ? ('ready' as const)
+          : ('disabled' as const);
       })
       .then((state) => {
         if (alive) set(state);
@@ -35,9 +43,11 @@ export function useAvailability(enabled = true) {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [attempt, enabled]);
+  }, [attempt, enabled, includeLive]);
   return {
     status,
+    live,
+    demo,
     retry: () => {
       set('pending');
       repeat((n) => n + 1);

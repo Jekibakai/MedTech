@@ -1,6 +1,10 @@
 import React, { useMemo, useState } from "react";
 import { View } from "react-native";
 import { useApp } from "../context";
+import { drugForm, drugPayload, type DrugForm } from "../drug";
+import { DrugScanner } from "../DrugScanner";
+import { ReminderForm } from "../ReminderForm";
+import { DrugEditor } from "../DrugEditor";
 import { date, dayOffset, money, taskLabel, when } from "../format";
 import { Badge, Button, Card, Choice, ErrorLine, Field, Group, Heading, Hint, Label, ListLink, Row, Small, State, Title } from "../ui";
 import type { Language } from "../types";
@@ -64,6 +68,7 @@ function TaskCard({ task, open, toggle, reload }: { task: Task; open: boolean; t
       <Badge tone="purple">{t("Редакция ", "Нұсқа ") + task.version}</Badge>
       <Badge tone={task.reminders_enabled ? "green" : "grey"}>{task.reminders_enabled ? t("Напомнить в ", "Еске салу ") + hhmm(task.reminder_time) : t("Без напоминаний", "Еске салусыз")}</Badge>
     </Group>
+    {task.drug && <DrugScanner task={task} />}
     {open && <>
       <Divider />
       <ReminderForm task={task} saved={reload} />
@@ -72,31 +77,6 @@ function TaskCard({ task, open, toggle, reload }: { task: Task; open: boolean; t
       <Button tone="secondary" icon="external-link" label={t("Открыть задачу", "Тапсырманы ашу")} onPress={() => go({ name: "task", id: task.id })} />
     </>}
   </Card>;
-}
-
-function ReminderForm({ task, saved }: { task: Task; saved: () => void }) {
-  const { t } = useApp();
-  const [enabled, setEnabled] = useState(task.reminders_enabled);
-  const [at, setAt] = useState(hhmm(task.reminder_time) || "09:00");
-  const [done, setDone] = useState("");
-  const { send, busy, error, setError } = useSend();
-  async function save() {
-    setDone("");
-    if (!isTime(at)) { setError(t("Укажите время в формате ЧЧ:ММ, например 08:30.", "Уақытты СС:ММ түрінде енгізіңіз, мысалы 08:30.")); return; }
-    const receipt = await send<Receipt>(`/patient/tasks/${encodeURIComponent(task.id)}/reminders`, { enabled, at });
-    if (receipt) { setDone(t("Сохранено для всех задач назначения.", "Тағайындаудың барлық тапсырмалары үшін сақталды.")); saved(); }
-  }
-  return <View style={{ gap: 8 }}>
-    <Label style={{ fontWeight: "700" }}>{t("Напоминание", "Еске салу")}</Label>
-    <Check label={t("Напоминать в день задачи", "Тапсырма күні еске салу")} value={enabled} onChange={v => { setEnabled(v); setDone(""); }} />
-    <Row>
-      <Field style={{ flex: 1 }} value={at} onChangeText={v => { setAt(v); setDone(""); }} placeholder="08:30" keyboardType="numbers-and-punctuation" maxLength={5} editable={enabled} />
-      <Button label={busy ? t("Сохраняем…", "Сақталуда…") : t("Сохранить", "Сақтау")} disabled={busy} onPress={() => void save()} />
-    </Row>
-    <Small>{t("Время местное для филиала. Текст уведомления нейтральный, без медицинских подробностей.", "Уақыт филиалдың жергілікті уақыты. Хабарлама бейтарап, медициналық мәліметсіз.")}</Small>
-    <ErrorLine text={error} />
-    <Note tone="ok" text={done} />
-  </View>;
 }
 
 function TaskHistory({ id, role = "patient" }: { id: string; role?: "patient" | "doctor" }) {
@@ -187,7 +167,8 @@ function Revisions() {
 }
 
 function RevisionEditor({ task, published }: { task: Task; published: () => void }) {
-  const { t, today } = useApp();
+  const { t, today, features } = useApp();
+  const [medication, setMedication] = useState<DrugForm>(() => task.drug ? drugForm(task.drug) : null);
   const [prescription, setPrescription] = useState(task.prescription);
   const [due, setDue] = useState(task.due_date);
   const [requires, setRequires] = useState(task.requires_result);
@@ -206,7 +187,9 @@ function RevisionEditor({ task, published }: { task: Task; published: () => void
     if (!isDate(due)) return t("Укажите дату в формате ГГГГ-ММ-ДД.", "Күнді ЖЖЖЖ-АА-КК түрінде енгізіңіз.");
     if (!Number.isInteger(repeat) || repeat < 1 || repeat > 90) return t("Повторов — от 1 до 90.", "Қайталау саны — 1-ден 90-ға дейін.");
     if (!Number.isInteger(days) || days < 1 || days > 365) return t("Интервал — от 1 до 365 дней.", "Аралық — 1-ден 365 күнге дейін.");
-    return { prescription: prescription.trim(), due_date: due, requires_result: requires, service_id: task.service_id, repeat_count: repeat, interval_days: days };
+    const drug = drugPayload(medication, t);
+    if (typeof drug === "string") return drug;
+    return { ...(drug ? { drug } : {}), prescription: prescription.trim(), due_date: due, requires_result: requires, service_id: task.service_id, repeat_count: repeat, interval_days: days };
   }
   async function check() {
     const data = body();
@@ -233,7 +216,10 @@ function RevisionEditor({ task, published }: { task: Task; published: () => void
       <Heading>{task.patient_name}</Heading>
       <Small>{t("Текущая редакция ", "Ағымдағы нұсқа ") + task.version + " · " + date(task.due_date)}</Small>
       <Label>{t("Назначение", "Тағайындау")}</Label>
-      <Field multiline value={prescription} onChangeText={edit(setPrescription)} placeholder={t("Текст назначения", "Тағайындау мәтіні")} />
+      <Field multiline value={prescription} onChangeText={edit(value => {
+        setPrescription(value);
+        if (medication) setMedication({ ...medication, checked: false });
+      })} placeholder={t("Текст назначения", "Тағайындау мәтіні")} />
       <Label>{t("Первая дата", "Бірінші күн")}</Label>
       <Field value={due} onChangeText={edit(setDue)} placeholder={today} maxLength={10} />
       <Row>
@@ -241,6 +227,8 @@ function RevisionEditor({ task, published }: { task: Task; published: () => void
         <View style={{ flex: 1, gap: 6 }}><Label>{t("Каждые, дней", "Әр, күн")}</Label><Field value={gap} onChangeText={edit(setGap)} keyboardType="number-pad" maxLength={3} /></View>
       </Row>
       <Check label={t("Нужен результат (файл или документ)", "Нәтиже қажет (файл немесе құжат)")} value={requires} onChange={edit(setRequires)} />
+      {features.includes("drug_scan") && <DrugEditor prescription={prescription} value={medication}
+        disabled={checking.busy || publishing.busy} change={edit(setMedication)} />}
       <ErrorLine text={local || checking.error} />
       <Button tone="secondary" icon="eye" label={checking.busy ? t("Проверяем…", "Тексерілуде…") : t("Проверить изменения", "Өзгерістерді тексеру")} disabled={checking.busy} onPress={() => void check()} />
     </Card>

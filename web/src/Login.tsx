@@ -81,7 +81,7 @@ export default function Login({session,accept,t,language,invited}:{session:Sessi
  <span><strong>{roles(t)[r]}{r==='patient'?' · '+names[patient]:''}</strong><small>{hint}</small></span><ChevronRight size={18}/></button>)}</div>
  <label className="patient-select">{t('Пациент для демо','Демо пациент')}<select value={patient} onChange={e=>setPatient(e.target.value)}>{Object.keys(names).filter(n=>n!=='dana').map(k=><option value={k} key={k}>{names[k]}</option>)}</select></label>
  </>:<form className="stack" onSubmit={e=>{e.preventDefault();enter(role,login,password)}}>
- <label>{t("Роль","Рөл")}<select value={role} onChange={e=>choose(e.target.value)}>{Object.entries(roles(t)).filter(([k])=>session.demo||k==='patient'||k==='doctor').map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
+ <label>{t("Роль","Рөл")}<select value={role} onChange={e=>choose(e.target.value)}>{Object.entries(roles(t)).filter(([k])=>session.demo||k==='patient'||k==='doctor'||(session.support?.staff_live&&['manager','registrar'].includes(k))).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
  <label>{t("Телефон или логин","Телефон немесе логин")}<input autoComplete="username" value={login} onChange={e=>setLogin(e.target.value)} required/></label>
  <label>{t("Пароль","Құпиясөз")}<input type="password" required autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)}/></label>
  <button disabled={busy}>{t('Войти','Кіру')}<ArrowRight size={18}/></button>

@@ -19,7 +19,9 @@ from starlette.routing import Match, Mount
 from app.api.errors import ERRORS, error
 from app.integrations.mydoc.client import InvalidCredentialsError, MyDocError
 from app.integrations.mydoc.fake import FakeMyDocClient
+from app.integrations.mydoc.live import LiveMyDocClient
 from app.services.auth import SessionExpired, select_context
+from app.web import radar
 from app.web.core import FEATURES, PHONES, STAFF, Context, Web, Workspace, require
 
 COOKIE = "__Host-mydoc"
@@ -33,21 +35,38 @@ DIST = Path(__file__).resolve().parents[2] / "web/dist"
 
 
 class Login(BaseModel):
-    login: str = Field(min_length=1, max_length=64)
+    login: str = Field(min_length=1, max_length=100)
     password: SecretStr = Field(min_length=1, max_length=256)
     role: Literal["patient", "doctor", "registrar", "manager", "helper"]
 
 
+def live_staff(ws):
+    if not isinstance(ws.live, LiveMyDocClient):
+        return {}
+    return {
+        "staff-" + ws.radar.digest((account.login, account.role)): account
+        for account in ws.radar.config.radar_accounts
+        if any(ws.radar.enabled(f"md-{b}") for b in account.branches)
+    }
+
+
 def check_staff(ws, body):
-    if not (
+    password = body.password.get_secret_value().encode()
+    if (
         ws.demo
         and body.role in STAFF
         and body.login == body.role
-        and secrets.compare_digest(
-            body.password.get_secret_value().encode(), f"{body.role}-demo".encode()
-        )
+        and secrets.compare_digest(password, f"{body.role}-demo".encode())
     ):
-        raise HTTPException(401, "credentials")
+        return body.role, False
+    for uid, account in live_staff(ws).items():
+        if (
+            account.role == body.role
+            and account.login == body.login
+            and secrets.compare_digest(password, account.password.get_secret_value().encode())
+        ):
+            return uid, True
+    raise HTTPException(401, "credentials")
 
 
 class Selection(BaseModel):
@@ -58,6 +77,23 @@ class Selection(BaseModel):
 
 async def choices(ws, user, live=False):
     demo = ws.demo and not live
+    if user.startswith("staff-"):
+        account = live_staff(ws).get(user)
+        if not live or account is None:
+            return []
+        await ws.live._ensure()
+        return [
+            dict(
+                role=account.role,
+                clinic="md",
+                branch=f"md-{b}",
+                name=ws.live.live_clinic_name,
+                title=ws.live.live_branches[b],
+                features=["radar", "A01"] if account.role == "registrar" else ["radar"],
+            )
+            for b in account.branches
+            if b in ws.live.live_branches and ws.radar.enabled(f"md-{b}")
+        ]
     if demo and user in STAFF:
         return [
             dict(
@@ -66,7 +102,8 @@ async def choices(ws, user, live=False):
                 branch="arai-center",
                 name="Арай",
                 title="Центральный филиал",
-                features=list(FEATURES[user]),
+                features=list(FEATURES[user])
+                + (["radar"] if user != "helper" and ws.radar.enabled("arai-center") else []),
             )
         ]
     result = []
@@ -86,6 +123,9 @@ async def choices(ws, user, live=False):
                         name=clinic.name,
                         title=branch.name,
                         features=[k for k, v in features.items() if v in branch.features],
+                        care_features=[
+                            k for k in ("drug_scan", "voice_angime") if k in branch.features
+                        ],
                     )
                 )
     return result
@@ -102,6 +142,7 @@ def client_support(ws):
         "clinic_api": 1,
         "care_web": (DIST / "care" / "index.html").is_file(),
         "staff_demo": ws.demo,
+        **({"staff_live": True} if live_staff(ws) else {}),
     }
 
 
@@ -126,6 +167,8 @@ def cookie(response, name, value):
 def module(path):
     parts = path.split("/")
     resource = parts[2] if len(parts) > 2 else ""
+    if resource == "radar":
+        return "radar"
     if resource == "angime":
         return "A01"
     if resource == "reuse":
@@ -174,7 +217,10 @@ async def dispatch(ws, req, path, call_next):
             user = store.user(token)
         except SessionExpired:
             return JSONResponse({"error": {"code": "session_expired"}}, 401)
-        if role in STAFF and (role != user or not ws.demo):
+        if role in STAFF and not (
+            (role == user and ws.demo and clinic == "arai")
+            or (clinic == "md" and (staff := live_staff(ws).get(user)) and role == staff.role)
+        ):
             return reject(403, "forbidden")
         if (login and changing) or path == "/web/context":
             return reject(403, "forbidden")
@@ -249,7 +295,14 @@ async def dispatch(ws, req, path, call_next):
     role, clinic, branch = opt["role"], opt["clinic"], opt["branch"]
     if not path.startswith("/web/") and module(path) not in opt["features"]:
         return reject(403, "unavailable")
-    if live and path not in {"/web/capabilities", "/web/overview"}:
+    if (
+        live
+        and path not in {"/web/capabilities", "/web/overview"}
+        and not (
+            role in STAFF
+            and (module(path) in {"radar", "A01"} or path.startswith("/web/operations/"))
+        )
+    ):
         return reject(403, "unavailable")
     key = req.headers.get("idempotency-key", "")
     scope = (user, role, clinic, branch)
@@ -284,10 +337,10 @@ async def dispatch(ws, req, path, call_next):
     ctx = Context(ws, *scope, key, state, opt["features"], live)
     req.state.ctx = ctx
     response = await call_next(req)
-    if live:
+    if live and role not in STAFF:
         return response
     status = response.status_code
-    if status < 300 or status == 409:
+    if module(path) != "radar" and (status < 300 or status == 409):
         ctx.save()
     if changing:
         template = getattr(req.scope.get("route"), "path", "unknown")
@@ -326,7 +379,15 @@ def create_api(ws):
         openapi_url="/web/openapi.json",
         redoc_url=None,
     )
-    for router in (booking.router, clinical.router, travel.router, demand.router, angime.router):
+    web.state.radar = ws.radar
+    for router in (
+        booking.router,
+        clinical.router,
+        travel.router,
+        demand.router,
+        angime.router,
+        radar.router,
+    ):
         web.include_router(router)
 
     @web.exception_handler(RequestValidationError)
@@ -345,9 +406,18 @@ def create_api(ws):
         if path in {"/web/docs", "/web/openapi.json"}:
             return await call_next(request)
         try:
-            async with ws.lock:
-                with ws.db:
+            if path == radar.WEBHOOK:
+                async with ws.radar.lock:
+                    result = await call_next(request)
+            elif module(path) == "radar":
+                # A slow MD request must not lock unrelated sessions and workflows.
+                async with ws.radar.lock:
                     result = await dispatch(ws, request, path, call_next)
+                    ws.db.commit()
+            else:
+                async with ws.lock:
+                    with ws.db:
+                        result = await dispatch(ws, request, path, call_next)
         except MyDocError as exc:
             result = await mis_error(request, exc)
         result.headers.update({"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
@@ -355,9 +425,15 @@ def create_api(ws):
 
     @web.post("/web/staff-session")
     async def staff_login(body: Login):
-        # Staff accounts are demo-only and cannot mint clinical credentials.
-        check_staff(ws, body)
-        return {"access_token": ws.staff.issue(body.role).access_token}
+        user, live = check_staff(ws, body)
+        options = await choices(ws, user, live)
+        if not options:
+            raise HTTPException(403, "forbidden")
+        return {
+            "access_token": ws.staff.issue(user).access_token,
+            "clinic": options[0]["clinic"],
+            "branch": options[0]["branch"],
+        }
 
     @web.delete("/web/staff-session")
     async def staff_logout():
@@ -371,9 +447,8 @@ def create_api(ws):
     @web.post("/web/session")
     async def signin(body: Login, request: Request, response: Response):
         password = body.password.get_secret_value()
-        if ws.demo and body.role in STAFF:
-            check_staff(ws, body)
-            user, live = body.role, False
+        if body.role in STAFF:
+            user, live = check_staff(ws, body)
         elif body.role in ("patient", "doctor"):
             user, live = None, not ws.demo
             if ws.demo:
