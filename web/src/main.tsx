@@ -164,7 +164,8 @@ function Cabinet({session:s,change,language,t,leave}:{session:Session,change:(s:
  <aside className={'side '+(drawer?'visible':'')}><div className="between"><Brand/><button className="icon link on-mobile" aria-label={t('Закрыть','Жабу')} onClick={()=>menu(false)}><X size={18}/></button></div>
  <div className="identity"><div className={'avatar '+s.role}>{name[0]}</div><div><strong>{name}</strong><small>{roles(t)[s.role]}</small></div></div>
  <nav>{(enabled?nav:nav.slice(0,1)).map(([url,title,Icon])=><button key={url} onClick={()=>go(url)} aria-current={item[0]===url?'page':undefined}><Icon size={20}/>{title}</button>)}</nav>
- <CareMenu role={s.role} t={t}/>
+ {s.support?.care_web?<CareMenu role={s.role} t={t}/>:['patient','doctor'].includes(s.role)&&
+ <small role="status">{t('Медицинские сервисы появятся после обновления сервера.','Медициналық қызметтер сервер жаңартылғаннан кейін қолжетімді болады.')}</small>}
  <div className="foot stack">
  {s.demo&&s.role==='manager'&&<details><summary>{t("Управление демо","Демоны басқару")}</summary><p>{clock.slice(0,16).replace('T',' ')}</p>
  <button disabled={busy} className="link" onClick={()=>run(async()=>time((await api<{now:string}>('/web/demo/advance?minutes=1440',{})).now))}><Clock3 size={15}/>{t("На день вперёд","Бір күн алға")}</button>

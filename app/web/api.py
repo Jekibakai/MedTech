@@ -96,10 +96,20 @@ def is_live(ws, profile):
     return not ws.demo or bool(profile and profile.get("live"))
 
 
+def client_support(ws):
+    # Advertise only what this deployment actually serves. No credentials or user data.
+    return {
+        "clinic_api": 1,
+        "care_web": (DIST / "care" / "index.html").is_file(),
+        "staff_demo": ws.demo,
+    }
+
+
 def view(ws, user, profile, options):
     demo = not is_live(ws, profile)
     return {
         "user": user,
+        "support": client_support(ws),
         "demo": demo,
         "options": options,
         **profile,
@@ -192,7 +202,7 @@ async def dispatch(ws, req, path, call_next):
         ws.profiles.pop(token, None)
         if login and req.method == "GET":
             nonce = secrets.token_urlsafe()
-            response = JSONResponse({"csrf": nonce, "demo": ws.demo})
+            response = JSONResponse({"csrf": nonce, "demo": ws.demo, "support": client_support(ws)})
             cookie(response, NONCE, nonce)
             return response
         return reject(401, "expired")

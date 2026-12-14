@@ -3,7 +3,7 @@ import {createContext, useContext, useEffect, useState} from 'react'
 export type T = (ru:string, kk:string)=>string
 export type Api = <R = unknown>(url:string, body?:unknown, method?:string)=>Promise<R>
 export type Option={role:string,clinic:string,branch:string,name:string,title:string,features:string[]}
-export type Session=Option & {csrf:string,context:string,user:string,options:Option[],demo:boolean,now:string}
+export type Session=Option & {support?:{clinic_api:number;care_web:boolean;staff_demo:boolean};csrf:string,context:string,user:string,options:Option[],demo:boolean,now:string}
 export type AppState = {
  t:T; path:string; user:string; role:string; invite:string; go:(path:string)=>void;
  api:Api; run:(callback:()=>Promise<unknown>,message?:string)=>Promise<void>; busy:boolean;

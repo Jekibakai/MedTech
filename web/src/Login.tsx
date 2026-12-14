@@ -86,7 +86,7 @@ export default function Login({session,accept,t,language,invited}:{session:Sessi
  <label>{t("Пароль","Құпиясөз")}<input type="password" required autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)}/></label>
  <button disabled={busy}>{t('Войти','Кіру')}<ArrowRight size={18}/></button>
  </form>}
- <button className="secondary" onClick={()=>location.assign('/care/')}>{t('Первый вход или код врача','Алғашқы кіру немесе дәрігер коды')}</button>
+ {session.support?.care_web&&<button className="secondary" onClick={()=>location.assign('/care/')}>{t('Первый вход или код врача','Алғашқы кіру немесе дәрігер коды')}</button>}
  <div className="row muted small"><ShieldCheck size={16}/>{session.demo?t("Демо-режим · Все данные вымышлены","Демо режим · Барлық дерек ойдан шығарылған"):t("Защищённое соединение с MyDoc","MyDoc-пен қауіпсіз байланыс")}</div>
  </div></section>
  </main>

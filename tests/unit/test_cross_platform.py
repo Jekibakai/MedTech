@@ -155,3 +155,17 @@ async def test_browser_exchange_is_bound_to_origin_and_one_time():
         assert (await http.post("web/attach", headers=headers)).status_code == 401
         web = {"X-Web-Context": result.json()["context"]}
         assert (await http.get("context", headers=web)).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_clients_advertise_only_installed_bundles(tmp_path, monkeypatch):
+    monkeypatch.setattr("app.web.api.DIST", tmp_path)
+    async with client() as http:
+        data = (await http.get("web/session")).json()
+        assert data["support"] == {"clinic_api": 1, "care_web": False, "staff_demo": True}
+        (tmp_path / "care").mkdir()
+        (tmp_path / "care/index.html").write_text("care test")
+        headers = await sign_in(http)
+        data = (await http.get("web/session", headers=headers)).json()
+        assert data["support"]["care_web"] is True
+        assert (await http.get(ORIGIN + "/care/")).text == "care test"

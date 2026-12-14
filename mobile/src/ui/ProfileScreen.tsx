@@ -1,3 +1,4 @@
+import Constants from 'expo-constants';
 import { ClinicEntry } from '@/clinic/Entry';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -83,7 +84,7 @@ export function ProfileScreen() {
           )}
         </View>
         <View style={[styles.layout, wide && styles.preferences]}>
-      <ClinicEntry />
+          <ClinicEntry />
           <Card glow>
             <Eyebrow>{t(`roles.${context.role}`)}</Eyebrow>
             <AppText variant="subtitle">{t('profile.context')}</AppText>
@@ -111,6 +112,9 @@ export function ProfileScreen() {
 
           <NotificationSettings key={JSON.stringify(context)} context={context} />
           <Button variant="secondary" icon="log-out-outline" title={t('common.signOut')} onPress={signOut} />
+          <AppText variant="caption" muted>
+            {Constants.expoConfig?.name} · {Constants.expoConfig?.version}
+          </AppText>
         </View>
       </View>
     </Screen>

@@ -1,0 +1,76 @@
+name: Android preview
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/cross-platform-features]
+    paths:
+      - 'mobile/**'
+      - 'web/src/**'
+      - '.github/workflows/android-preview.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-preview-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: mobile
+    env:
+      MYDOC_ANDROID_PREVIEW: '1'
+      EXPO_PUBLIC_API_URL: https://mydoc-gateway-production.up.railway.app
+      EXPO_PUBLIC_PATIENT_DEMO: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install dependencies and check the gateway address
+        run: |
+          EAS_BUILD_PROFILE=preview node scripts/check-preview.cjs
+          npm ci --no-audit --no-fund
+          npm run typecheck
+      - name: Prepare standalone preview
+        run: |
+          npx --no-install expo prebuild -p android --no-install
+          # Generate a throwaway test key instead of using the template key.
+          keytool -genkeypair -noprompt -keystore "$RUNNER_TEMP/preview.keystore" \
+            -storepass android -keypass android -alias androiddebugkey -keyalg RSA \
+            -keysize 2048 -validity 365 -dname 'CN=MyDoc Preview'
+          cp "$RUNNER_TEMP/preview.keystore" android/app/debug.keystore
+      - name: Compile and verify ARM64 APK
+        env:
+          NODE_ENV: production
+        run: |
+          cd android
+          ./gradlew :app:assembleRelease --no-daemon --max-workers=2 \
+            -PreactNativeArchitectures=arm64-v8a -Pandroid.enableMinifyInReleaseBuilds=false \
+            -Pandroid.enableShrinkResourcesInReleaseBuilds=false
+          cp app/build/outputs/apk/release/app-release.apk ../MyDoc-preview-arm64.apk
+          tools=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          "$tools" verify --verbose ../MyDoc-preview-arm64.apk
+          cd ..
+          sha256sum MyDoc-preview-arm64.apk > MyDoc-preview-arm64.apk.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MyDoc-preview-arm64
+          path: |
+            mobile/MyDoc-preview-arm64.apk
+            mobile/MyDoc-preview-arm64.apk.sha256
+          retention-days: 7
+          if-no-files-found: error
