@@ -15,10 +15,12 @@ from app.api.routes import (
     assist,
     auth,
     bonuses,
+    chat_voice,
     clinic_care,
     context,
     digitization,
     doctor,
+    drug,
     family,
     follow_up,
     intake,
@@ -58,6 +60,7 @@ def install_cors(server: FastAPI, config: Settings) -> None:
                 "X-Role",
                 "X-Clinic-Id",
                 "X-Branch-Id",
+                "X-Angime-Voice",
                 "Idempotency-Key",
             ],
         )
@@ -73,10 +76,14 @@ async def lifespan(server: FastAPI):
         server.state.alerts = Alerts(Delivery(get_settings()), server.state.sessions)
         sender = group.create_task(server.state.alerts.run(client))
         ticker = group.create_task(tick(client))
+        web = getattr(server.state, "web", None)
+        radar = group.create_task(web.radar.run()) if web else None
         try:
             yield
         finally:
             ticker.cancel()
+            if radar:
+                radar.cancel()
             sender.cancel()
 
 
@@ -99,11 +106,13 @@ for router in (
     patient.router,
     profile.router,
     bonuses.router,
+    chat_voice.router,
     payments.router,
     uploads.router,
     digitization.router,
     sharing.router,
     doctor.router,
+    drug.router,
     follow_up.router,
     clinic_care.router,
     visit_support.router,

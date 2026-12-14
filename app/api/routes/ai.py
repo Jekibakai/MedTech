@@ -25,6 +25,7 @@ from app.integrations.mydoc.client import MyDocError
 from app.integrations.mydoc.fake import FakeMyDocClient
 from app.integrations.mydoc.models import RequestContext
 from app.services import angime
+from app.services.chat_voice import voice_state
 
 router = APIRouter(tags=["Чат"])
 ChatContext = Annotated[RequestContext, Depends(require_role("patient", "chat"))]
@@ -117,8 +118,25 @@ async def chat(
     client: MyDoc,
     provider: Annotated[LLMProvider | None, Depends(chat_provider)],
 ) -> ChatReply:
+    reply = await _reply(body, request, ctx, client, provider)
+    if "voice_angime" in ctx.features:
+        voice_state(request.app.state).allow(ctx, body.language, reply.reply)
+    return reply
+
+
+async def _reply(
+    body: ChatRequest,
+    request: Request,
+    ctx: RequestContext,
+    client: MyDoc,
+    provider: LLMProvider | None,
+) -> ChatReply:
     inbox = angime.inbox_of(request.app.state)
-    dialog = await angime.incoming(inbox, client, ctx, body.language, body.messages[-1].text)
+    # Для голосового хода в очереди остаётся только факт обращения, без расшифровки.
+    incoming = body.messages[-1].text
+    if request.headers.get("X-Angime-Voice") == "1":
+        incoming = "[Дауыстық сұрау]" if body.language == "kk" else "[Голосовой запрос]"
+    dialog = await angime.incoming(inbox, client, ctx, body.language, incoming)
     if dialog.mode == "manual":
         # Диалог ведёт сотрудник: автоответы приостановлены (стр. 15, «Ручной»).
         reason = dialog.handoff_reason or "manual"

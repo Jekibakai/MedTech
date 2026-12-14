@@ -41,6 +41,8 @@ def build_client(settings: Settings) -> FakeMyDocClient | None:
         return None
     client.faults.update(settings.mydoc_fake_faults)
     client.show_codes = settings.mydoc_fake_show_codes
+    client.drug_scan_branches = settings.drug_scan_branches
+    client.voice_angime_branches = settings.voice_angime_branches
     client.care.policies.update(settings.mydoc_fake_contact_policies)
     return client
 

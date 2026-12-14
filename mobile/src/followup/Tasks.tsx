@@ -3,6 +3,7 @@ import { View } from "react-native";
 import { useAction, useApp, useLoad } from "./context";
 import { date, money, taskLabel, when } from "./format";
 import { Attachments, DocButton } from "./Records";
+import { DrugScanner } from "./DrugScanner";
 import { DoctorCheckIn } from "./CheckIn";
 import type { components } from "../api/schema";
 import type { Barrier, Document, Language, Receipt, Task } from "./types";
@@ -148,6 +149,7 @@ export function TaskDetails({ id: taskId, section }: { id: string; section?: "ba
   if (!task) return <State empty={t("Назначение недоступно.", "Тағайындау қолжетімсіз.")} />;
   return <>
     <Summary task={task} doctor={doctor} />
+    {!doctor && task.drug && <Card><DrugScanner key={task.id} task={task} /></Card>}
     {doctor ? <DoctorTask task={task} /> : <PatientTask task={task} initial={section} />}
     <History task={task} doctor={doctor} />
   </>;

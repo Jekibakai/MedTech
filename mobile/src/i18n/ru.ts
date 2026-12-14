@@ -102,6 +102,8 @@ export const ru = {
   },
   features: {
     compare_visits: 'Сравнение визитов',
+    drug_scan: 'Проверка лекарства',
+    voice_angime: 'Голосовой Angime',
     care: 'План лечения',
     messages: 'Сообщения',
     shared_documents: 'Общие документы',

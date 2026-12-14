@@ -2345,6 +2345,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/chat/transcribe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Расшифровать голосовой запрос Angime до 30 секунд и 5 МиБ */
+        post: operations["chatTranscribe"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/chat/speak": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Озвучить последний ответ Angime */
+        post: operations["chatSpeak"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/doctor/prescriptions/parse-drug": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Разобрать текст назначения в черновик для проверки врачом */
+        post: operations["parseDrug"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/patient/prescriptions/{id}/scan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Сравнить упаковку с назначением по фотографии JPEG или PNG до 10 МиБ */
+        post: operations["scanDrug"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2974,6 +3042,7 @@ export interface components {
             patient_name: string;
             doctor_id: string;
             doctor_name: string;
+            drug?: components["schemas"]["DrugCard"] | null;
             id: string;
             protocol_id: string;
             prescription: string;
@@ -3010,6 +3079,7 @@ export interface components {
         /** @description Врач явно указывает назначение из публикации, срок и условия контроля. */
         TrackPrescription: {
             prescription: string;
+            drug?: components["schemas"]["DrugCard"] | null;
             /** Format: date */
             due_date: string;
             requires_result: boolean;
@@ -3274,6 +3344,7 @@ export interface components {
         };
         PublishPrescription: {
             prescription: string;
+            drug?: components["schemas"]["DrugCard"] | null;
             /** Format: date */
             due_date: string;
             requires_result: boolean;
@@ -4083,6 +4154,70 @@ export interface components {
             /** Minutes Until Free */
             minutes_until_free: number;
         };
+        ChatTranscript: {
+            text: string;
+            /** @enum {string} */
+            language: "ru" | "kk";
+        };
+        DrugCard: {
+            inn: string;
+            strength: string;
+            form: string;
+            release?: string | null;
+            allowed_brands?: string[];
+            /** @default true */
+            generic_ok: boolean;
+            regimen: string;
+            duration_days?: number | null;
+            notes?: string | null;
+        };
+        /** @description Обязательные ключи для Structured Outputs, пустые значения заполняет врач. */
+        DrugDraft: {
+            inn: string | null;
+            strength: string | null;
+            form: string | null;
+            release: string | null;
+            allowed_brands: string[];
+            generic_ok: boolean | null;
+            regimen: string | null;
+            duration_days: number | null;
+            notes: string | null;
+        };
+        DrugResult: {
+            recognized: components["schemas"]["Scan"];
+            /** @enum {string} */
+            verdict: "match" | "clarify" | "mismatch";
+            reasons: string[];
+            message: string;
+            disclaimer: string;
+        };
+        DrugText: {
+            text: string;
+        };
+        ReadingConfidence: {
+            brand: number;
+            inn: number;
+            strength: number;
+            form: number;
+            release: number;
+            expiry: number;
+            other_active: number;
+        };
+        Scan: {
+            brand: string | null;
+            inn: string | null;
+            strength: string | null;
+            form: string | null;
+            release: string | null;
+            expiry: string | null;
+            other_active: string[] | null;
+            confidence: components["schemas"]["ReadingConfidence"];
+        };
+        SpeakRequest: {
+            text: string;
+            /** @enum {string} */
+            language: "ru" | "kk";
+        };
     };
     responses: {
         /** @description Размер аудио превышает 10 МиБ. */
@@ -4344,6 +4479,7 @@ export interface components {
         PathShareId: string;
         QuerySharedIndex: number;
         QueryPage: number;
+        ScanId: string;
     };
     requestBodies: never;
     headers: never;
@@ -9629,6 +9765,233 @@ export interface operations {
             403: components["responses"]["Denied"];
             422: components["responses"]["Validation"];
             503: components["responses"]["Unavailable"];
+        };
+    };
+    chatTranscribe: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @example patient */
+                "X-Role": components["parameters"]["Role"];
+                /** @example arai */
+                "X-Clinic-Id": components["parameters"]["ClinicId"];
+                /** @example arai-center */
+                "X-Branch-Id": components["parameters"]["BranchId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    audio: string;
+                    /** @enum {string} */
+                    language?: "ru" | "kk";
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatTranscript"];
+                };
+            };
+            401: components["responses"]["Expired"];
+            403: components["responses"]["Denied"];
+            /** @description Превышен лимит длительности или размера (voice_too_long) */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            422: components["responses"]["Validation"];
+            /** @description Превышен лимит запросов за минуту (too_many_attempts) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Провайдер недоступен */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    chatSpeak: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @example patient */
+                "X-Role": components["parameters"]["Role"];
+                /** @example arai */
+                "X-Clinic-Id": components["parameters"]["ClinicId"];
+                /** @example arai-center */
+                "X-Branch-Id": components["parameters"]["BranchId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SpeakRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "audio/mpeg": string;
+                };
+            };
+            401: components["responses"]["Expired"];
+            403: components["responses"]["Denied"];
+            422: components["responses"]["Validation"];
+            /** @description Превышен лимит запросов за минуту (too_many_attempts) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Провайдер недоступен */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    parseDrug: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @example patient */
+                "X-Role": components["parameters"]["Role"];
+                /** @example arai */
+                "X-Clinic-Id": components["parameters"]["ClinicId"];
+                /** @example arai-center */
+                "X-Branch-Id": components["parameters"]["BranchId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DrugText"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DrugDraft"];
+                };
+            };
+            401: components["responses"]["Expired"];
+            403: components["responses"]["Denied"];
+            422: components["responses"]["Validation"];
+            /** @description Провайдер недоступен */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    scanDrug: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @example patient */
+                "X-Role": components["parameters"]["Role"];
+                /** @example arai */
+                "X-Clinic-Id": components["parameters"]["ClinicId"];
+                /** @example arai-center */
+                "X-Branch-Id": components["parameters"]["BranchId"];
+            };
+            path: {
+                id: components["parameters"]["ScanId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    photo: string;
+                    /** @enum {string} */
+                    language?: "ru" | "kk";
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DrugResult"];
+                };
+            };
+            401: components["responses"]["Expired"];
+            403: components["responses"]["Denied"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["CareConflict"];
+            /** @description Размер фото превышает 10 МиБ */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            422: components["responses"]["Validation"];
+            /** @description Превышен лимит запросов за минуту (too_many_attempts) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Провайдер недоступен */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
 }

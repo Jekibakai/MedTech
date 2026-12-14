@@ -48,7 +48,9 @@ class EmptyTranscript(MyDocError):
 
 
 class Transcriber(Protocol):
-    async def transcribe(self, media_type: str, data: bytes, language: str) -> list[v.Segment]: ...
+    async def transcribe(
+        self, media_type: str, data: bytes, language: str | None
+    ) -> list[v.Segment]: ...
 
 
 def detect_audio(head: bytes) -> str:

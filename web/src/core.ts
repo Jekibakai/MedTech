@@ -2,8 +2,8 @@ import {createContext, useContext, useEffect, useState} from 'react'
 
 export type T = (ru:string, kk:string)=>string
 export type Api = <R = unknown>(url:string, body?:unknown, method?:string)=>Promise<R>
-export type Option={role:string,clinic:string,branch:string,name:string,title:string,features:string[]}
-export type Session=Option & {support?:{clinic_api:number;care_web:boolean;staff_demo:boolean};csrf:string,context:string,user:string,options:Option[],demo:boolean,now:string}
+export type Option={role:string,clinic:string,branch:string,name:string,title:string,features:string[],care_features?:string[]}
+export type Session=Option & {support?:{clinic_api:number;care_web:boolean;staff_demo:boolean;staff_live?:boolean};csrf:string,context:string,user:string,options:Option[],demo:boolean,now:string}
 export type AppState = {
  t:T; path:string; user:string; role:string; invite:string; go:(path:string)=>void;
  api:Api; run:(callback:()=>Promise<unknown>,message?:string)=>Promise<void>; busy:boolean;
@@ -47,4 +47,13 @@ export function describe(t:T,err:unknown){
  if(err.status===422)return t('Проверьте заполнение полей и выбранные даты.','Толтырылған өрістер мен күндерді тексеріңіз.')
  if(err.status===404)return t('Данные не найдены. Обновите страницу.','Деректер табылмады. Бетті жаңартыңыз.')
  return t('Сервис временно недоступен. Попробуйте ещё раз.','Қызмет уақытша қолжетімсіз. Қайталап көріңіз.')
+}
+
+// Staff permissions are narrower on MD. Use the same list for web and native navigation.
+export function staffPage(path:string, features:string[]){
+ const feature:Record<string,string>={
+  '/clinic/radar':'radar','/clinic/angime':'A01','/clinic/queue':'W01',
+  '/clinic/changes':'W04','/clinic/demand':'W03','/clinic/settings':'W01'
+ }
+ return !feature[path] || features.includes(feature[path])
 }

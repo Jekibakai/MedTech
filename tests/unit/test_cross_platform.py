@@ -125,6 +125,17 @@ async def test_native_staff_is_not_a_patient():
             "X-Clinic-Id": "arai",
         }
         assert (await http.get("clinic/lab-rules", headers=headers)).status_code == 200
+        board = (await http.get("clinic/radar", headers=headers)).json()
+        assert {v["color"] for v in board["visits"]} == {"red", "yellow", "green"}
+        branch = {**headers, "X-Branch-Id": "arai-north"}
+        assert (await http.get("clinic/radar", headers=branch)).status_code == 403
+        key = {**headers, "Idempotency-Key": uuid4().hex}
+        request = {"visit_ids": [board["visits"][0]["id"]]}
+        sent = await http.post("clinic/radar/confirm", headers=key, json=request)
+        assert sent.json() == {"queued": 1, "skipped": 0}
+        assert (await http.get("web/operations/" + key["Idempotency-Key"], headers=headers)).json()[
+            "result"
+        ] == sent.json()
         assert (await http.get("context", headers=headers)).status_code == 401
         assert (
             await http.get("web/session", headers={**headers, "X-Role": "registrar"})

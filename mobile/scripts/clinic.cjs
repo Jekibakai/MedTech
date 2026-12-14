@@ -6,7 +6,7 @@ const ts = require('typescript');
 const source = path.resolve(__dirname, '../../web/src');
 const out = path.resolve(__dirname, '../src/clinic/generated');
 fs.mkdirSync(out, { recursive: true });
-for (const page of ['Booking', 'Clinical', 'Demand', 'Travel', 'Angime', 'core']) {
+for (const page of ['Booking', 'Clinical', 'Demand', 'Travel', 'Angime', 'Radar', 'core']) {
   const file = page + (page === 'core' ? '.ts' : '.tsx');
   let code = fs.readFileSync(path.join(source, file), 'utf8');
   code = code.replace(/from ['"]lucide-react['"]/g, "from '../icons'")

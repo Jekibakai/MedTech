@@ -33,6 +33,8 @@ class CareRevisions(CareQueries):
         series_id: str | None = None,
     ) -> list[Assignment]:
         self.require("protocols")
+        if proposal.drug:
+            self.require("drug_scan")
         if proposal.service_id:
             self.validate_service(proposal.service_id)
         if proposal.due_date < self.now.date():

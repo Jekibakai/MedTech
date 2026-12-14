@@ -112,3 +112,38 @@ class CareStore:
             ),
         )
         self.tasks[task.id] = task
+
+
+def seed_drug(client) -> None:
+    """Пример для двух кабинетов демо-клиники Арай. Без привязки к действующей МИС."""
+    from app.domain.drug_check import DrugCard
+
+    task = client.care.tasks.get("task-aliya-lab")
+    branches = client.drug_scan_branches
+    if not task or (branches is not None and "arai-center" not in branches):
+        return
+    line = "Амлодипин 5 мг, 1 таблетка утром, 30 дней."
+    fields = client.protocols[task.visit_id]["content"]["fields"]
+    if line in fields["prescriptions"].splitlines():
+        return
+    fields["prescriptions"] += "\n" + line
+    drug = Assignment(
+        id="task-aliya-drug",
+        visit_id=task.visit_id,
+        participants=task.participants,
+        version=1,
+        prescription=care.TrackPrescription(
+            prescription=line,
+            drug=DrugCard(
+                inn="Амлодипин",
+                strength="5 мг",
+                form="таблетки",
+                regimen="1 таблетка утром",
+                duration_days=30,
+                allowed_brands=["Норваск", "Амлодипин-Тева", "Амлодипин"],
+            ),
+            due_date=client.now.date(),
+            requires_result=False,
+        ),
+    )
+    client.care.tasks[drug.id] = drug

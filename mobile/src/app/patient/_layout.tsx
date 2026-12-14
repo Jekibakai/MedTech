@@ -10,7 +10,7 @@ import { colors } from '@/ui/theme';
 
 /** Кабинет пациента: вкладки и экраны деталей поверх них (с кнопкой «Назад»). */
 export default function PatientLayout() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   return (
     <View style={{ flex: 1 }}>
     <ProfileStrip />
@@ -24,6 +24,7 @@ export default function PatientLayout() {
         contentStyle: { backgroundColor: colors.background },
       }}>
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+      <Stack.Screen name="voice" options={{ title: i18n.language==='kk'?'Емханаға қоңырау шалу':'Позвонить в клинику' }} />
       <Stack.Screen name="chat" options={{ title: t('extra.chat') }} />
       <Stack.Screen name="intake" options={{ title: t('extra.intake') }} />
       <Stack.Screen name="trends" options={{ title: t('extra.trends') }} />

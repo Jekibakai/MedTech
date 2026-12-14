@@ -56,6 +56,8 @@ class CareCabinet(CareRevisions):
         if previous:
             return previous
         features = set()
+        if isinstance(cmd, care.TrackPrescription) and cmd.drug:
+            features.add("drug_scan")
         if isinstance(cmd, care.ReadMessages):
             thread = self.thread(target)
             if cmd.through > len(thread.messages):

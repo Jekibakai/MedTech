@@ -32,6 +32,8 @@ PATIENT_FEATURES = (
     "payments",
     "chat",
     "care",
+    "drug_scan",
+    "voice_angime",
     "messages",
 )
 # Пациент, идентификатор занятого слота. Не занимать варианты из сценария Angime.

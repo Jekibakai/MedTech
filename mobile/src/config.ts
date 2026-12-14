@@ -30,6 +30,7 @@ export const LIVE_PATH_PREFIXES = [
   '/api/v1/auth/refresh',
   '/api/v1/auth/logout',
   '/api/v1/context',
+  '/api/v1/chat',
   '/api/v1/doctor/',
   '/api/v1/patient/',
   '/health',

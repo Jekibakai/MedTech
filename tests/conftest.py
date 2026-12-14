@@ -16,6 +16,8 @@ for name in (
     "MYDOC_API_KEY",
     "MYDOC_BASE_URL",
     "GREEN_API_TOKEN",
+    "GREEN_WEBHOOK_SECRET",
+    "YANDEX_TTS_API_KEY",
     "GREEN_API_URL",
 ):
     os.environ[name] = ""
@@ -24,3 +26,7 @@ os.environ["MYDOC_USE_FAKE"] = "true"
 os.environ["EXPO_ACCESS_TOKEN"] = ""
 os.environ["PUSH_ENABLED"] = "false"
 os.environ["WHATSAPP_ENABLED"] = "false"
+os.environ["RADAR_ACCOUNTS"] = "[]"
+os.environ["RADAR_BRANCHES"] = '["arai-center"]'
+os.environ["DRUG_SCAN_BRANCHES"] = '["arai-center","arai-north","samal-main"]'
+os.environ["VOICE_ANGIME_BRANCHES"] = '["arai-center","arai-north","samal-main","md-2"]'

@@ -12,14 +12,15 @@ import Booking from './generated/Booking';
 import Clinical from './generated/Clinical';
 import Travel from './generated/Travel';
 import Demand from './generated/Demand';
+import Radar from './generated/Radar';
 import Angime from './generated/Angime';
-import { AppContext, Problem, describe } from './generated/core';
+import { AppContext, Problem, describe, staffPage } from './generated/core';
 
 type Staff = 'registrar' | 'manager' | 'helper';
 type Role = Staff | 'patient' | 'doctor';
 type T = (ru: string, kk: string) => string;
 type Page = [string, string, string, ComponentType];
-type Cred = { role: Staff; token: string };
+type Cred = { role: Staff; token: string; branch: string; clinic: string };
 const pages: Record<Role, Page[]> = {
   patient: [
     ['/patient/visits', 'Мои визиты и переносы', 'Қабылдаулар мен ауыстырулар', Booking],
@@ -33,11 +34,13 @@ const pages: Record<Role, Page[]> = {
     ['/doctor/visits/demo-visit-16', 'Приём пациента', 'Пациентті қабылдау', Clinical],
   ],
   registrar: [
+    ['/clinic/radar', 'Радар неявок', 'Келмеу қаупі', Radar],
     ['/clinic/queue', 'Заявки', 'Өтінімдер', Booking],
     ['/clinic/changes', 'Замены и переносы', 'Ауыстырулар', Booking],
     ['/clinic/angime', 'Диалоги Angime', 'Angime диалогтары', Angime],
   ],
   manager: [
+    ['/clinic/radar', 'Радар неявок', 'Келмеу қаупі', Radar],
     ['/clinic/demand', 'Спрос без записи', 'Жазылмаған сұраныс', Demand],
     ['/clinic/settings', 'Правила лаборатории', 'Зертхана ережелері', Booking],
     ['/clinic/angime', 'Angime и аналитика', 'Angime және талдау', Angime],
@@ -69,8 +72,8 @@ async function send(
     Object.assign(headers, {
       Authorization: 'Bearer ' + cred.token,
       'X-Role': cred.role,
-      'X-Clinic-Id': 'arai',
-      'X-Branch-Id': 'arai-center',
+      'X-Clinic-Id': cred.clinic,
+      'X-Branch-Id': cred.branch,
     });
   const init = { headers, method, body: JSON.stringify(body) };
   const res =
@@ -86,33 +89,54 @@ export default function Cabinet() {
   const { i18n } = useTranslation();
   const t: T = (ru, kk) => (i18n.language === 'kk' ? kk : ru);
   const session = useSession();
-  const {status, retry} = useAvailability();
+  const { status, retry, demo, live } = useAvailability(true, true);
+  const [username, setUsername] = useState('');
   const [cred, set] = useState<Cred | null>(null);
-  const {profile} = useLocalSearchParams<{profile?: string}>();
+  const { profile } = useLocalSearchParams<{ profile?: string }>();
   const initial = staffRoles.find(([key]) => key === profile)?.[0];
   const [staff, choose] = useState<Staff>(initial ?? 'registrar');
   const [password, edit] = useState(initial && PATIENT_DEMO ? initial + '-demo' : '');
   const [busy, wait] = useState(false);
   const [error, fail] = useState('');
-  useEffect(
-    () => () => {
-      if (cred) void send(cred, staffPath, undefined, 'DELETE').catch(() => {});
-    },
-    [cred],
-  );
+  const [selectedBranch, switchBranch] = useState<string>();
+  useEffect(() => {
+    if (!cred) return;
+    return () => {
+      void send(cred, staffPath, undefined, 'DELETE').catch(() => {});
+    };
+  }, [cred]);
   if (status !== 'ready') {
     const detail = {
-      offline: t('Нет связи с сервером. Проверьте подключение.', 'Сервермен байланыс жоқ. Қосылымды тексеріңіз.'),
-      outdated: t('На сервере пока нет новых сервисов клиники. Остальные разделы приложения доступны.', 'Серверде жаңа емхана қызметтері әлі жоқ. Қалған бөлімдер қолжетімді.'),
-      disabled: t('Демонстрационные сервисы клиники отключены на сервере.', 'Серверде емхананың демо қызметтері өшірілген.'),
+      offline: t(
+        'Нет связи с сервером. Проверьте подключение.',
+        'Сервермен байланыс жоқ. Қосылымды тексеріңіз.',
+      ),
+      outdated: t(
+        'На сервере пока нет новых сервисов клиники. Остальные разделы приложения доступны.',
+        'Серверде жаңа емхана қызметтері әлі жоқ. Қалған бөлімдер қолжетімді.',
+      ),
+      disabled: t(
+        'Демонстрационные сервисы клиники отключены на сервере.',
+        'Серверде емхананың демо қызметтері өшірілген.',
+      ),
       pending: t('Проверяем доступ…', 'Қолжетімділікті тексеру…'),
     };
-    return <Screen>
-      <AppText variant="title">{t('Сервисы клиники','Емхана қызметтері')}</AppText>
-      <Notice text={detail[status]}/>
-      {status === 'pending' ? <ActivityIndicator/> : <Button title={t('Проверить снова','Қайта тексеру')} onPress={retry}/>}
-      <Button variant="secondary" title={t('Назад','Артқа')} onPress={() => router.canGoBack()?router.back():router.replace('/')}/>
-    </Screen>;
+    return (
+      <Screen>
+        <AppText variant="title">{t('Сервисы клиники', 'Емхана қызметтері')}</AppText>
+        <Notice text={detail[status]} />
+        {status === 'pending' ? (
+          <ActivityIndicator />
+        ) : (
+          <Button title={t('Проверить снова', 'Қайта тексеру')} onPress={retry} />
+        )}
+        <Button
+          variant="secondary"
+          title={t('Назад', 'Артқа')}
+          onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}
+        />
+      </Screen>
+    );
   }
   if (session.status === 'signedIn') {
     const ctx = session.context;
@@ -124,13 +148,31 @@ export default function Cabinet() {
       );
     return <Workspace key={ctx.role + ctx.branchId} role={ctx.role} t={t} cred={null} />;
   }
-  if (cred) return <Workspace role={cred.role} t={t} cred={cred} leave={() => set(null)} />;
+  if (cred)
+    return (
+      <Workspace
+        key={selectedBranch ?? cred.branch}
+        switchBranch={switchBranch}
+        role={cred.role}
+        t={t}
+        cred={selectedBranch ? { ...cred, branch: selectedBranch } : cred}
+        leave={() => {
+          switchBranch(undefined);
+          set(null);
+        }}
+      />
+    );
   async function login() {
     wait(true);
     fail('');
     try {
-      const result = await send(null, staffPath, { role: staff, login: staff, password });
-      set({ role: staff, token: result.access_token });
+      const result = await send(null, staffPath, { role: staff, login: username.trim() || staff, password });
+      set({
+        role: staff,
+        token: result.access_token,
+        clinic: result.clinic ?? 'arai',
+        branch: result.branch ?? 'arai-center',
+      });
       edit('');
     } catch (e) {
       fail(describe(t, e));
@@ -141,20 +183,30 @@ export default function Cabinet() {
   return (
     <Screen>
       <AppText variant="title">{t('Вход в кабинет', 'Кабинетке кіру')}</AppText>
-      <Notice text={t('Демо-клиника «Арай»', '«Арай» демо емханасы')} />
-      {staffRoles.map(([id, ru, kk]) => (
-        <Button
-          key={id}
-          title={t(ru, kk)}
-          disabled={busy}
-          variant={staff === id ? 'primary' : 'secondary'}
-          onPress={() => {
-            choose(id);
-            edit('');
-          }}
+      {demo && <Notice text={t('Демо-клиника «Арай»', '«Арай» демо емханасы')} />}
+      {live && (
+        <Field
+          label={t('Логин сотрудника MD', 'MD қызметкерінің логині')}
+          value={username}
+          onChangeText={setUsername}
+          autoCapitalize="none"
         />
-      ))}
-      {PATIENT_DEMO && (
+      )}
+      {staffRoles
+        .filter(([role]) => demo || role !== 'helper')
+        .map(([id, ru, kk]) => (
+          <Button
+            key={id}
+            title={t(ru, kk)}
+            disabled={busy}
+            variant={staff === id ? 'primary' : 'secondary'}
+            onPress={() => {
+              choose(id);
+              edit('');
+            }}
+          />
+        ))}
+      {PATIENT_DEMO && demo && !username && (
         <Button
           variant="secondary"
           title={t('Заполнить демо-пароль', 'Демо құпиясөзді толтыру')}
@@ -168,13 +220,25 @@ export default function Cabinet() {
   );
 }
 
-function Workspace({ role, t, cred, leave }: { role: Role; t: T; cred: Cred | null; leave?: () => void }) {
+function Workspace({
+  role,
+  t,
+  cred,
+  leave,
+  switchBranch,
+}: {
+  switchBranch?: (branch: string) => void;
+  role: Role;
+  t: T;
+  cred: Cred | null;
+  leave?: () => void;
+}) {
   const [path, go] = useState('');
   const [revision, bump] = useState(0);
   const [busy, wait] = useState(false);
   const [profile, set] = useState<{
     user: string;
-    options: { features: string[]; role: string; branch: string }[];
+    options: { features: string[]; role: string; branch: string; title: string; name: string }[];
   }>();
   const [events, notifications] = useState<{ id: string; path: string; seen: boolean; kind: string }[]>([]);
   const [error, fail] = useState('');
@@ -244,8 +308,9 @@ function Workspace({ role, t, cred, leave }: { role: Role; t: T; cred: Cred | nu
     send(cred, '/web/session')
       .then((data) => {
         if (!alive) return;
-        if(!Array.isArray(data?.options)) throw new Problem(503, null);
+        if (!Array.isArray(data?.options)) throw new Problem(503, null);
         set(data);
+        if (cred?.clinic === 'md') return;
         return send(cred, '/web/notifications').then((rows) => {
           if (alive) notifications(rows);
         });
@@ -257,9 +322,12 @@ function Workspace({ role, t, cred, leave }: { role: Role; t: T; cred: Cred | nu
       alive = false;
     };
   }, [cred, revision]);
-  const available = profile?.options.find((o) => o.role === role && o.branch === 'arai-center')?.features
-    .length;
-  const current = pages[role].find(
+  const branch = profile?.options.find(
+    (o) => o.role === role && o.branch === (cred?.branch ?? 'arai-center'),
+  );
+  const available = branch?.features.length;
+  const menu = pages[role].filter(([url]) => staffPage(url, branch?.features ?? []));
+  const current = menu.find(
     ([url]) => url === path || (url.startsWith('/doctor/visits/') && path.startsWith('/doctor/visits/')),
   );
   const Page = current?.[3];
@@ -270,7 +338,9 @@ function Workspace({ role, t, cred, leave }: { role: Role; t: T; cred: Cred | nu
   return (
     <Screen>
       <AppText variant="caption" muted>
-        {t('Демо · Арай · Центральный филиал', 'Демо · Арай · Орталық бөлімше')}
+        {cred?.clinic === 'md'
+          ? 'MD · ' + (branch?.title ?? cred.branch)
+          : t('Демо · Арай · Центральный филиал', 'Демо · Арай · Орталық бөлімше')}
       </AppText>
       <AppText variant="title">
         {current ? t(current[1], current[2]) : t('Сервисы клиники', 'Емхана қызметтері')}
@@ -300,7 +370,18 @@ function Workspace({ role, t, cred, leave }: { role: Role; t: T; cred: Cred | nu
           </Provider>
         ) : (
           <>
-            {pages[role].map(([url, ru, kk]) => (
+            {cred?.clinic === 'md' &&
+              profile?.options
+                .filter((o) => o.role === role && o.branch !== cred.branch)
+                .map((o) => (
+                  <Button
+                    variant="secondary"
+                    key={o.branch}
+                    title={o.title}
+                    onPress={() => switchBranch?.(o.branch)}
+                  />
+                ))}
+            {menu.map(([url, ru, kk]) => (
               <Button key={url} title={t(ru, kk)} onPress={() => go(url)} />
             ))}
             {events
@@ -319,7 +400,7 @@ function Workspace({ role, t, cred, leave }: { role: Role; t: T; cred: Cred | nu
                   />
                 </Card>
               ))}
-            {role === 'manager' && (
+            {role === 'manager' && cred?.clinic !== 'md' && (
               <>
                 <Button
                   variant="secondary"
