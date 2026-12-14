@@ -1,5 +1,9 @@
 # Active Context — MyDoc
 
+## A · Мобильная раздача для жюри · 15.12.2026
+
+Свежий APK собран в EAS `preview` из `main` b0436c9 и проверен: файл открывается без входа, внутри адрес Railway. APK выложен в [GitHub Release mobile-1.1.0](https://github.com/Jekibakai/MedTech/releases/tag/mobile-1.1.0), ссылки и QR — в README, картинки — в `docs/qr/`. Адрес шлюза хранится в переменной `EXPO_PUBLIC_API_URL` окружения EAS `preview`. Keystore новый, старый APK нужно удалить перед установкой. Сборка через GitHub Actions упала на загрузке Gradle-плагина `foojay-resolver`. iOS работает через Expo Go: туннель `exp://c-nurrrik-ry65ie-mxnpl9dqbxb29j3l.on.expo.app` запущен с ноутбука из `../mydoc-final-mobile/mobile`. При перезапуске Metro адрес меняется, тогда нужен новый QR. Установка и сценарии на телефонах ещё не проверены.
+
 ## A · Публикация проекта · 15.12.2026
 
 Конфигурация production перенесена из railway.json в .railway/railway.ts. Команда railway config plan показала совпадение с Railway. Переменные остаются под управлением сервиса. QR Expo Go в корне относится к прежнему туннелю, перед показом его нужно заменить.

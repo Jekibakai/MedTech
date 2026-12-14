@@ -17,12 +17,15 @@ MedTech Hackathon 2026, кейс MyDoc. Приложение для iOS и Andro
 
 ## Ссылки для проверки
 
-- **Android Preview 1.1.0** — [сборки ветки в GitHub Actions](https://github.com/Jekibakai/MedTech/actions/workflows/android-preview.yml?query=branch%3Acodex%2Fcross-platform-features). Откройте успешный запуск для нужного коммита, скачайте `MyDoc-preview-arm64`, распакуйте ZIP и установите APK. Тестовая подпись меняется при каждой сборке. Устанавливается рядом с обычным MyDoc.
-- **Предыдущая версия Android (APK)** — <https://expo.dev/artifacts/eas/Z60pIPiSal4Hcoom5fgaUd3X8dcSq8MPJK4u8-z7ARc.apk>
-  (сборка EAS `preview`, подключена к шлюзу Railway ниже)
-- **iOS (Expo Go):** `exp://c-nurrrik-ry65ie-mxm9770em6b203m6.on.expo.app` — установите Expo Go
-  из App Store и откройте ссылку или QR-код из формы сдачи камерой iPhone. Ссылка работает, пока
-  на компьютере команды запущен `npx expo start --go --tunnel` (до конца модерации).
+- **Android (APK 1.1.0, 15.12.2026)** — <https://github.com/Jekibakai/MedTech/releases/download/mobile-1.1.0/MyDoc-1.1.0.apk>
+  · [QR](docs/qr/android-apk.png) · [релиз](https://github.com/Jekibakai/MedTech/releases/tag/mobile-1.1.0) ·
+  зеркало EAS <https://expo.dev/artifacts/eas/t50vQRpik8iTB85sOiRVXJvYks68vMCVmRb2UhQg1mI.apk>.
+  Сборка EAS `preview` из `main`, подключена к шлюзу Railway ниже. Скачайте APK и разрешите
+  установку из браузера. Старый MyDoc с другой подписью сначала удалите.
+  SHA-256 `9c82a9a73f53a3ce8f1161ee3ff4e3dd90b64758a124bccf0fa0ac3edfc73a7e`.
+- **iOS (Expo Go, SDK 58):** `exp://c-nurrrik-ry65ie-mxnpl9dqbxb29j3l.on.expo.app` · [QR](docs/qr/ios-expo-go.png).
+  Установите Expo Go из App Store и отсканируйте QR камерой iPhone. Ссылка работает, пока
+  на компьютере команды запущен `npx expo start --go --tunnel`. Подходит и для Android с Expo Go.
 - Шлюз (HTTPS): <https://mydoc-gateway-production.up.railway.app> · Swagger UI: `/docs` ·
   состояние: `/health`
 
