@@ -96,7 +96,8 @@ async def webhook(request: Request, payload: dict):
         radar.channel.green
         and secret
         and secrets.compare_digest(
-            request.query_params.get("secret", "").encode(), secret.get_secret_value().encode()
+            request.headers.get("authorization", "").encode(),
+            b"Bearer " + secret.get_secret_value().encode(),
         )
         and isinstance(instance, dict)
         and str(instance.get("idInstance")) == config.green_api_instance_id

@@ -249,25 +249,28 @@ async def test_live_with_mock_transports_and_verified_whatsapp(monkeypatch, acti
                 messageData={"textMessageData": {"textMessage": answer}},
             )
 
-        hook = HOOK + "?secret=sample"
         assert (await api.post(HOOK, json=message("3"))).status_code == 403
+        assert (await api.post(HOOK + "?secret=sample", json=message("3"))).status_code == 403
+        api.headers["Authorization"] = "Bearer other"
+        assert (await api.post(HOOK, json=message("3"))).status_code == 403
+        api.headers["Authorization"] = "Bearer sample"
         assert (
-            await api.post(hook, json={**message("3"), "instanceData": {"idInstance": 1}})
+            await api.post(HOOK, json={**message("3"), "instanceData": {"idInstance": 1}})
         ).status_code == 403
-        await api.post(hook, json=message("3", "77000000000@c.us"))
+        await api.post(HOOK, json=message("3", "77000000000@c.us"))
         assert item.status == "sent"
         payload = message(action)
         if action == "2":
             payload["messageData"] = {
                 "templateButtonReplyMessage": {"selectedId": "2", "stanzaId": "outgoing"}
             }
-        assert (await api.post(hook, json=payload)).status_code == 200
-        await api.post(hook, json=payload)
+        assert (await api.post(HOOK, json=payload)).status_code == 200
+        await api.post(HOOK, json=payload)
         if action == "2":
             assert item.status == "select" and len(item.choices) == 3
             payload = message("2")
-            await api.post(hook, json=payload)
-            await api.post(hook, json=payload)
+            await api.post(HOOK, json=payload)
+            await api.post(HOOK, json=payload)
             assert item.status == "moved" and server.journal[0]["timefrom"] == 37200
             assert sum(m == "PATCH" for m, _, _ in server.requests) == 1
         elif action == "3":
@@ -275,7 +278,7 @@ async def test_live_with_mock_transports_and_verified_whatsapp(monkeypatch, acti
             assert sum(m == "DELETE" for m, _, _ in server.requests) == 1
         elif action == "?":
             assert item.repeated and len(sent) == 2
-            await api.post(hook, json=message("?"))
+            await api.post(HOOK, json=message("?"))
             assert item.status == "call" and len(sent) == 2
         else:
             assert item.status == "confirmed"
