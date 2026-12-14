@@ -10,11 +10,13 @@ import type { SelectedContext } from '@/session/store';
 
 import { AppText, Button, Card, Notice } from './components';
 
+import { canRegisterPush } from './push';
+
 type Channel = components['schemas']['Options']['channel'];
 
 async function registerDevice() {
   const projectId = Constants.easConfig?.projectId ?? Constants.expoConfig?.extra?.eas?.projectId;
-  if (!projectId || Platform.OS === 'web' || Constants.appOwnership === 'expo') throw Error('build');
+  if (!projectId || !canRegisterPush) throw Error('build');
   const notifications = await import('expo-notifications');
   if (Platform.OS === 'android') {
     await notifications.setNotificationChannelAsync('mydoc', {
@@ -48,17 +50,23 @@ export function NotificationSettings({ context }: { context: SelectedContext }) 
   const current = options.data;
   if (!current || (!current.push && !current.whatsapp)) return null;
   const choices: [Channel, string][] = [['off', tr('Выключены', 'Өшірулі')]];
-  if (current.push && Platform.OS !== 'web') choices.push(['push', 'Push']);
+  if (current.push && canRegisterPush) choices.push(['push', 'Push']);
   if (current.whatsapp) choices.push(['whatsapp', 'WhatsApp']);
   return <Card>
     <AppText variant="subtitle">{tr('Уведомления филиала', 'Филиал хабарландырулары')}</AppText>
     <AppText muted>{tr('Один канал на время сессии. В сообщении нет медицинских данных.',
       'Сеанс кезінде бір арна. Хабарламада медициналық деректер жоқ.')}</AppText>
+    {current.push && Platform.OS === 'android' && !canRegisterPush && (
+      <Notice text={tr('Для push установите Android-сборку MyDoc с Firebase.',
+        'Push үшін Firebase қосылған MyDoc Android жинағын орнатыңыз.')} />
+    )}
     {choices.map(([channel, label]) => <Button key={channel} title={label}
       variant={current.channel === channel ? 'primary' : 'secondary'}
       disabled={update.isPending || current.channel === channel}
       onPress={() => update.mutate(channel)} />)}
-    {update.isError && <Notice tone="error" text={tr(
+    {update.isError && <Notice tone="error" text={update.error.message === 'permission'
+      ? tr('Разрешите уведомления в настройках телефона.', 'Телефон баптауларында хабарландыруларға рұқсат беріңіз.')
+      : tr(
       'Не удалось изменить канал. Для push нужна сборка приложения с разрешением на уведомления.',
       'Арнаны өзгерту мүмкін болмады. Push үшін қолданба жинағы және хабарландыруға рұқсат қажет.')} />}
   </Card>;

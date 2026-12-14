@@ -13,9 +13,13 @@ import { queryClient } from '@/api/queryClient';
 import { bootstrapSession } from '@/session/actions';
 import { useSession } from '@/session/store';
 import { OfflineBanner } from '@/ui/components';
+import { enableForegroundNotifications } from '@/ui/push';
 import { colors } from '@/ui/theme';
 
 SplashScreen.preventAutoHideAsync();
+void enableForegroundNotifications().catch(() => {
+  // A missing native module must not block login.
+});
 
 export default function RootLayout() {
   const [loaded,error]=useFonts({Manrope_400Regular,Manrope_600SemiBold,Manrope_700Bold});

@@ -130,6 +130,7 @@ class Settings(BaseSettings):
     # None — все филиалы с правом МИС, [] — выключено.
     drug_scan_branches: list[str] | None = None
     voice_angime_branches: list[str] | None = None
+    tts_provider: Literal["openai", "speechkit", "off"] = "openai"
     yandex_tts_api_key: SecretStr | None = None
     yandex_tts_voice: str = "saule"
 

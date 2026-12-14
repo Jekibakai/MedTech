@@ -9,7 +9,7 @@ import pytest
 
 from app.ai.providers.fake import Call, Say, ScriptedProvider
 from app.api.routes.ai import chat_provider
-from app.api.routes.chat_voice import speechkit, voice_transcriber
+from app.api.routes.chat_voice import synthesizer, voice_transcriber
 from app.domain.voice import Segment
 from app.integrations.speechkit import SpeechKit
 from app.main import app
@@ -64,7 +64,7 @@ def test_voice_to_offers_never_books(api, mis, monkeypatch, language, text):
     monkeypatch.setitem(overrides, voice_transcriber, Whisper)
     monkeypatch.setitem(overrides, chat_provider, lambda: provider)
     monkeypatch.setitem(
-        overrides, speechkit, lambda: SpeechKit("fake", transport=httpx.MockTransport(synth))
+        overrides, synthesizer, lambda: SpeechKit("fake", transport=httpx.MockTransport(synth))
     )
     before = list(mis.bookings)
     transcript = api.post("chat/transcribe", files=audio())
@@ -113,7 +113,52 @@ def test_requested_staff_and_missing_providers(api, monkeypatch):
     assert app.state.angime.current("arai", "arai-center", "aliya").waiting
     voice = {"language": "ru", "text": reply["reply"]}
     assert api.post("chat/speak", json=voice).status_code == 503
-    monkeypatch.setitem(app.dependency_overrides, speechkit, lambda: None)
+    monkeypatch.setitem(app.dependency_overrides, synthesizer, lambda: None)
     for _ in range(19):
         assert api.post("chat/speak", json=voice).status_code == 503
     assert api.post("chat/speak", json=voice).status_code == 429
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("language", "name"), [("ru", "Russian"), ("kk", "Kazakh")])
+async def test_openai_speech(language, name):
+    from app.integrations.openai_tts import OpenAISpeech
+
+    def send(req):
+        assert str(req.url) == "https://api.openai.com/v1/audio/speech"
+        assert req.headers["authorization"] == "Bearer test-key"
+        data = json.loads(req.content)
+        assert data["input"] == "Angime" and data["response_format"] == "mp3"
+        assert name in data["instructions"] and data["model"] == "gpt-4o-mini-tts"
+        return httpx.Response(200, content=b"ID3test", headers={"Content-Type": "audio/mpeg"})
+
+    speech = OpenAISpeech("test-key", transport=httpx.MockTransport(send))
+    assert "test-key" not in repr(speech)
+    assert await speech.synthesize("Angime", language) == b"ID3test"
+
+
+@pytest.mark.asyncio
+async def test_openai_rejects_contacts_bad_audio_and_foreign_keys(monkeypatch):
+    from app.api.routes import chat_voice
+    from app.core.config import Settings
+    from app.integrations.openai_tts import OpenAISpeech
+    from app.services.voice import AIUnavailable
+
+    settings = Settings(_env_file=None, llm_api_key="test-key")
+    monkeypatch.setattr(chat_voice, "get_settings", lambda: settings)
+    assert isinstance(chat_voice.synthesizer(), OpenAISpeech)
+    settings.llm_base_url = "https://other.example/v1"
+    assert chat_voice.synthesizer() is None
+    calls = []
+
+    def send(req):
+        calls.append(req)
+        return httpx.Response(200, json={"error": "sensitive"})
+
+    speech = OpenAISpeech("test-key", transport=httpx.MockTransport(send))
+    with pytest.raises(AIUnavailable):
+        await speech.synthesize("test@example.org", "ru")
+    assert not calls
+    with pytest.raises(AIUnavailable):
+        await speech.synthesize("Angime", "ru")
+    assert len(calls) == 1

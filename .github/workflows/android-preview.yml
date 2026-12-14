@@ -45,6 +45,14 @@ jobs:
           EAS_BUILD_PROFILE=preview node scripts/check-preview.cjs
           npm ci --no-audit --no-fund
           npm run typecheck
+      - name: Configure optional Firebase Android client
+        env:
+          FIREBASE_CLIENT: ${{ secrets.GOOGLE_SERVICES_JSON_PREVIEW }}
+        run: |
+          if [ -n "$FIREBASE_CLIENT" ]; then
+            printf '%s' "$FIREBASE_CLIENT" > "$RUNNER_TEMP/google-services.json"
+            echo "GOOGLE_SERVICES_JSON=$RUNNER_TEMP/google-services.json" >> "$GITHUB_ENV"
+          fi
       - name: Prepare standalone preview
         run: |
           npx --no-install expo prebuild -p android --no-install

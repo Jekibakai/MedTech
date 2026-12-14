@@ -4,6 +4,7 @@ import asyncio
 import re
 from dataclasses import dataclass, field
 from hashlib import sha256
+from time import monotonic
 from typing import Literal
 
 from pydantic import BaseModel, Field, SecretStr
@@ -11,7 +12,7 @@ from pydantic import BaseModel, Field, SecretStr
 from app.core.logging import get_logger
 from app.integrations.mydoc.client import AccessDeniedError, MyDocError, MyDocValidationError
 from app.integrations.mydoc.models import RequestContext
-from app.integrations.notifications import Delivery
+from app.integrations.notifications import Delivery, DeviceNotRegistered, invalid_device
 from app.services.auth import Sessions, select_context
 from app.services.wait_offers import WaitingList
 
@@ -47,12 +48,20 @@ def key(ctx):
     return (ctx.user_id, ctx.role, ctx.clinic_id, ctx.branch_id)
 
 
+@dataclass
+class PendingReceipt:
+    subscription: Subscription = field(repr=False)
+    created: float
+    check_at: float = 0
+
+
 class Alerts:
     def __init__(self, delivery: Delivery, sessions: Sessions):
         self.delivery = delivery
         self.sessions = sessions
         self.subscribers = {}
         self.waitlist = WaitingList()
+        self.pending: dict[str, PendingReceipt] = {}
 
     def options(self, ctx: RequestContext, token: str) -> Options:
         sid = self.sessions.session_id(token)
@@ -155,7 +164,49 @@ class Alerts:
                         current.add(event("message", thread.id, m.sequence))
         return current, due
 
+    def _disable_device(self, sub: Subscription) -> None:
+        # Просроченная квитанция не должна отключить новую регистрацию устройства.
+        for k, current in list(self.subscribers.items()):
+            if (
+                current.session_id == sub.session_id
+                and current.preference.push_token == sub.preference.push_token
+                and current.preference.channel == "push"
+            ):
+                del self.subscribers[k]
+
+    async def _receipts(self) -> None:
+        if not self.pending:
+            return
+        now = monotonic()
+        active = {id(sub) for sub in self.subscribers.values()}
+        self.pending = {
+            ticket: entry
+            for ticket, entry in self.pending.items()
+            if now - entry.created < 86400 and id(entry.subscription) in active
+        }
+        ids = [ticket for ticket, entry in self.pending.items() if entry.check_at <= now][:1000]
+        if not ids:
+            return
+        for ticket in ids:
+            self.pending[ticket].check_at = now + 900
+        try:
+            receipts = await self.delivery.receipts(ids)
+        except MyDocError:
+            return
+        for ticket in ids:
+            receipt = receipts.get(ticket)
+            if not isinstance(receipt, dict) or receipt.get("status") not in ("ok", "error"):
+                continue
+            sub = self.pending.pop(ticket).subscription
+            if receipt["status"] == "error":
+                if invalid_device(receipt) and any(s is sub for s in self.subscribers.values()):
+                    self._disable_device(sub)
+                get_logger(__name__).warning(
+                    "push_receipt_failed", invalid_device=invalid_device(receipt)
+                )
+
     async def flush(self, client):
+        await self._receipts()
         for k, sub in list(self.subscribers.items()):
             try:
                 if not self.sessions.active(sub.session_id):
@@ -175,13 +226,20 @@ class Alerts:
                 if event("birthday", client.now.year) in new:
                     text = "Туған күніңізбен!" if kk else "С днём рождения!"
                 if sub.preference.channel == "push":
-                    await self.delivery.push(sub.preference.push_token.get_secret_value(), text)
+                    ticket = await self.delivery.push(
+                        sub.preference.push_token.get_secret_value(), text
+                    )
+                    now = monotonic()
+                    self.pending[ticket] = PendingReceipt(sub, now, now + 900)
                 else:
                     phone = next(
                         (p for p, (uid, _) in client.accounts.items() if uid == user), None
                     )
                     if phone and clinic == "md":
                         await self.delivery.whatsapp(phone, text)
+            except DeviceNotRegistered:
+                if self.subscribers.get(k) is sub:
+                    self._disable_device(sub)
             except AccessDeniedError:
                 if self.subscribers.get(k) is sub:
                     del self.subscribers[k]

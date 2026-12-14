@@ -24,6 +24,7 @@ for name in (
 os.environ["MYDOC_ACCOUNTS"] = "[]"
 os.environ["MYDOC_USE_FAKE"] = "true"
 os.environ["EXPO_ACCESS_TOKEN"] = ""
+os.environ["TTS_PROVIDER"] = "openai"
 os.environ["PUSH_ENABLED"] = "false"
 os.environ["WHATSAPP_ENABLED"] = "false"
 os.environ["RADAR_ACCOUNTS"] = "[]"

@@ -13,7 +13,7 @@ import { colors, spacing } from '@/ui/theme';
 
 import { readProtocol, useChart, useDoctor, useDoctorAction, type Visit } from './data';
 import { Download } from './Download';
-import { applyDraft, applyMarks, clock, missingFields, sameContent, type Fields, type Images, type Mark, type Marks, type Protocol, type Template } from './model';
+import { applyDraft, applyMarks, clock, missingFields, sameContent, transferText, type Fields, type Images, type Mark, type Marks, type Protocol, type Template } from './model';
 import { Recorder } from './Recorder';
 import { Signature } from './Signature';
 import { TrackPrescriptions } from './TrackPrescriptions';
@@ -37,6 +37,7 @@ export function ProtocolEditor({ visit, templates, initial }: Props) {
   const latest = useRef(fields);
   latest.current = fields;
   const [record, setRecord] = useState<{ target?: string }>();
+  const [transfer, setTransfer] = useState(false);
   const [validated, setValidated] = useState(false);
   const [conflict, setConflict] = useState(false);
   const [leaving, setLeaving] = useState(false);
@@ -46,6 +47,9 @@ export function ProtocolEditor({ visit, templates, initial }: Props) {
   const visit_id = visit.visit_id;
   const doc = chart.isSuccess && saved && chart.data.documents.find(file =>
     file.visit_id === visit_id && file.id === saved.id);
+  const md = d.place.clinicId === 'md';
+  const exams = chart.data?.documents.filter(file => file.id.startsWith('md-doc-') &&
+    file.branch_id === d.place.branchId && file.date === visit.slot.start.slice(0, 10));
   const published = saved?.status === 'published';
   const locked = action.locked || published || conflict;
   const content = { template_id: templateId ?? '', fields };
@@ -118,7 +122,7 @@ export function ProtocolEditor({ visit, templates, initial }: Props) {
 
   return (
     <Page>
-      {d.place.clinicId === 'md' && <Notice text={t('doctor.localProtocol')} />}
+      {md && <Notice text={t('doctor.localProtocol')} />}
       <Card glow>
         <AppText variant="title">{prefill.patient_name}</AppText>
         <AppText style={styles.service}>{[visit.service, formatDateTime(visit.slot.start)].join(' · ')}</AppText>
@@ -189,9 +193,28 @@ export function ProtocolEditor({ visit, templates, initial }: Props) {
             );
           })}
           {!!missing.length && <Notice tone="error" text={t('doctor.missing')} />}
-          {!published && !clean && <Button icon="checkmark-outline" loading={action.busy} disabled={locked} title={t('common.save')} onPress={() => commit('save')} />}
+          {!published && !clean && <Button icon="checkmark-outline" loading={action.busy} disabled={locked} title={t(md ? 'doctor.saveLocal' : 'common.save')} onPress={() => commit('save')} />}
+          {md && template && clean && (
+            <Card>
+              <Button variant="secondary" title={t(transfer ? 'doctor.hideTransfer' : 'doctor.showTransfer')}
+                onPress={() => setTransfer(!transfer)} />
+              {transfer && <>
+                <Notice text={t('doctor.manualTransfer')} />
+                <AppText selectable>{transferText(template, saved.content.fields)}</AppText>
+                {d.can('chart') && <>
+                  <Button variant="secondary" title={t('doctor.checkExams')} loading={chart.isFetching}
+                    onPress={() => void chart.refetch()} />
+                  {chart.isError ? <Notice tone="error" text={t('doctor.checkFailed')} /> :
+                    chart.isSuccess && !chart.isFetching && <>
+                      <AppText muted>{t(exams?.length ? 'doctor.examsOnDay' : 'doctor.noExamsOnDay')}</AppText>
+                      {exams?.map(file => <Download key={file.id} patientId={visit.patient_id} doc={file} />)}
+                    </>}
+                </>}
+              </>}
+            </Card>
+          )}
           {clean && !published && !saved.signed && <Signature locked={locked} onSign={images => commit('sign', images)} />}
-          {clean && !published && <Button title={t('doctor.publish')} loading={action.busy} disabled={locked}
+          {clean && !published && <Button title={t(md ? 'doctor.publishLocal' : 'doctor.publish')} loading={action.busy} disabled={locked}
             onPress={() => confirm(t(saved.signed ? 'doctor.confirmPublish' : 'doctor.unsigned'), () => commit('publish'))} />}
           {conflict && <Notice tone="error" text={t('doctor.conflict')} />}
           <ActionResult action={action} />

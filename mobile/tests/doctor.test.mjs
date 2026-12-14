@@ -78,3 +78,11 @@ test('PNG signature and 1 MiB inclusive limit', () => {
   assert.ok(!isPng(bytes));
   assert.ok(!isPng(bytes.subarray(1)));
 });
+
+test('manual transfer only includes completed template fields in order', async () => {
+  const { transferText } = await import('../src/doctor/model.ts');
+  const fields = template.fields.map(f => ({ ...f, label: f.id }));
+  assert.equal(transferText({ fields }, {
+    conclusion: 'итог', examination: ' ', patient_name: 'секрет', complaints: 'нет',
+  }), 'complaints\nнет\n\nconclusion\nитог');
+});

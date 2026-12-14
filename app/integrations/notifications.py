@@ -9,6 +9,15 @@ from app.core.config import Settings
 from app.integrations.mydoc.client import UnavailableError
 
 
+class DeviceNotRegistered(UnavailableError):
+    """Expo требует прекратить отправку на этот токен."""
+
+
+def invalid_device(ticket: dict) -> bool:
+    details = ticket.get("details")
+    return isinstance(details, dict) and details.get("error") == "DeviceNotRegistered"
+
+
 class Delivery:
     def __init__(self, config: Settings, transport: httpx.AsyncBaseTransport | None = None):
         self.config = config
@@ -55,16 +64,31 @@ class Delivery:
         if not data.get("idMessage"):
             raise UnavailableError
 
-    async def push(self, token: str, text: str):
+    async def _expo(self, method: str, payload: dict) -> dict:
         if not self.config.push_enabled:
             raise UnavailableError
         secret = self.config.expo_access_token
         headers = {"Authorization": f"Bearer {secret.get_secret_value()}"} if secret else {}
-        data = await self._send(
-            "https://exp.host/--/api/v2/push/send",
-            {"to": token, "title": "MyDoc", "body": text, "channelId": "mydoc", "sound": "default"},
-            headers,
-        )
-        ticket = data.get("data")
-        if not isinstance(ticket, dict) or ticket.get("status") != "ok":
+        data = await self._send(f"https://exp.host/--/api/v2/push/{method}", payload, headers)
+        result = data.get("data")
+        if not isinstance(result, dict):
             raise UnavailableError
+        return result
+
+    async def push(self, token: str, text: str) -> str:
+        ticket = await self._expo(
+            "send",
+            {"to": token, "title": "MyDoc", "body": text, "channelId": "mydoc", "sound": "default"},
+        )
+        if invalid_device(ticket):
+            raise DeviceNotRegistered
+        if (
+            ticket.get("status") != "ok"
+            or not isinstance(ticket.get("id"), str)
+            or not ticket["id"]
+        ):
+            raise UnavailableError
+        return ticket["id"]
+
+    async def receipts(self, ids: list[str]) -> dict:
+        return await self._expo("getReceipts", {"ids": ids})

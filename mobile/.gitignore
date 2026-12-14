@@ -42,3 +42,8 @@ example
 /ios
 /android
 /src/clinic/generated/
+
+# Firebase and EAS credentials
+google-services*.json
+*firebase-adminsdk*.json
+credentials.json

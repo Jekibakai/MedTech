@@ -12,6 +12,7 @@ from app.api.routes.voice import voice_transcriber
 from app.core.config import get_settings
 from app.integrations.mydoc.client import AccessDeniedError
 from app.integrations.mydoc.models import RequestContext
+from app.integrations.openai_tts import OpenAISpeech
 from app.integrations.speechkit import SpeechKit
 from app.services.angime import REVIEW_REPLY, STAFF_REPLY
 from app.services.chat_voice import MAX_BYTES, VoiceTooLong, validate_recording, voice_state
@@ -65,9 +66,15 @@ async def voice_context(
 VoiceContext = Annotated[RequestContext, Depends(voice_context)]
 
 
-def speechkit() -> SpeechKit | None:
+def synthesizer() -> OpenAISpeech | SpeechKit | None:
     settings = get_settings()
-    if not settings.yandex_tts_api_key:
+    if settings.tts_provider == "openai":
+        # Ключ произвольного OpenAI-совместимого прокси не отправляем в OpenAI.
+        origin = (settings.llm_base_url or "").rstrip("/")
+        if settings.llm_api_key and origin in ("", "https://api.openai.com/v1"):
+            return OpenAISpeech(settings.llm_api_key.get_secret_value())
+        return None
+    if settings.tts_provider != "speechkit" or not settings.yandex_tts_api_key:
         return None
     return SpeechKit(settings.yandex_tts_api_key.get_secret_value(), settings.yandex_tts_voice)
 
@@ -113,13 +120,13 @@ async def speak(
     request: Request,
     body: SpeakRequest,
     ctx: VoiceContext,
-    tts: Annotated[SpeechKit | None, Depends(speechkit)],
+    tts: Annotated[OpenAISpeech | SpeechKit | None, Depends(synthesizer)],
 ) -> Response:
     state = voice_state(request.app.state)
     state.verify(ctx, body.language, body.text)
     if tts is None:
         raise AIUnavailable
-    key = tts.voice, body.text
+    key = type(tts).__name__, tts.voice, body.language, body.text
     audio = state.fixed_audio.get(key)
     if not audio:
         audio = await tts.synthesize(body.text, body.language)

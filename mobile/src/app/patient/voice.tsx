@@ -116,6 +116,7 @@ function Call() {
   const [said, setSaid] = useState('');
   const [reply, setReply] = useState<Reply>();
   const [selected, pick] = useState<number | null>(null);
+  const [noAudio, setNoAudio] = useState(false);
   const [canReplay, replay] = useState(false);
   const history = useRef<Message[]>([]);
   const held = useRef(false);
@@ -136,6 +137,7 @@ function Call() {
       sound.setPlaybackRate(rate);
       sound.play();
     } catch {
+      if (source === mp3.current) setNoAudio(true);
       stopSound();
     }
   }
@@ -216,7 +218,10 @@ function Call() {
       play(mp3.current);
     } catch {
       // Subtitles and verified offers remain available when synthesis is disabled.
-      if (current()) stopSound();
+      if (current()) {
+        stopSound();
+        setNoAudio(true);
+      }
     }
   }
 
@@ -266,6 +271,7 @@ function Call() {
     const id = ++generation.current;
     held.current = true;
     clearSound();
+    setNoAudio(false);
     fail('');
     setPhase('starting');
     try {
@@ -361,8 +367,8 @@ function Call() {
           </AppText>
           <AppText muted variant="caption" style={styles.centerText}>
             {t(
-              'Удерживая кнопку, вы разрешаете запись до 30 секунд. Отпустите, чтобы отправить голос в сервис распознавания речи.',
-              'Түймені басып тұрып, 30 секундқа дейін жазуға келісесіз. Дауысты тану қызметіне жіберу үшін түймені жіберіңіз.',
+              'Ответ озвучивает ИИ. Удерживая кнопку, вы разрешаете запись до 30 секунд. Отпустите, чтобы отправить голос в сервис распознавания речи.',
+              'Жауапты жасанды интеллект дыбыстайды. Түймені басып тұрып, 30 секундқа дейін жазуға келісесіз. Дауысты тану қызметіне жіберу үшін түймені жіберіңіз.',
             )}
           </AppText>
         </View>
@@ -376,6 +382,8 @@ function Call() {
       {reply && (
         <Card>
           <AppText variant="subtitle">{reply.reply}</AppText>
+          {noAudio && <Notice text={t('Озвучка недоступна. Ответ можно прочитать выше.',
+            'Дыбыстау қолжетімсіз. Жауапты жоғарыдан оқыңыз.')} />}
           {canReplay && (
             <>
               <Button

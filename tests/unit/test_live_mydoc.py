@@ -613,3 +613,15 @@ async def test_first_login_without_whatsapp_creates_nothing(mis, server, monkeyp
     with pytest.raises(UnavailableError):
         await mis.first_login(cmd, "k-4")
     assert not cards
+
+
+@pytest.mark.asyncio
+async def test_ready_exams_recheck_patient_and_branch(mis, monkeypatch):
+    mis.live_branches = {2: "MD", 19: "MD-2"}
+
+    async def exams(*args, **kwargs):
+        row = {"id": 1, "status": 1, "patient_id": 777, "branch_id": 2}
+        return [row, row | {"patient_id": 778}, row | {"branch_id": 19}, row | {"status": 0}]
+
+    monkeypatch.setattr(mis.http, "get_all", exams)
+    assert len(await mis._exams(777, 2)) == 1

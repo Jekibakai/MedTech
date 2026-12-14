@@ -28,7 +28,7 @@ class VoiceTooLong(MyDocError):
 class VoiceState:
     # Пациент не может обойти лимит сменой филиала или отправить свой текст в синтез.
     replies: dict[tuple[str, str, str], tuple[float, bytes]] = field(default_factory=dict)
-    fixed_audio: dict[tuple[str, str], bytes] = field(default_factory=dict)
+    fixed_audio: dict[tuple[str, str, str, str], bytes] = field(default_factory=dict)
 
     def allow(self, ctx: RequestContext, language: str, reply: str) -> None:
         now = monotonic()

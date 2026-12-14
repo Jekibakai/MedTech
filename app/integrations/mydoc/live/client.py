@@ -1046,7 +1046,10 @@ class LiveMyDocClient(FakeMyDocClient):
         return [
             r
             for r in rows
-            if r.get("status") == 1 and int(r.get("branch_id") or 0) in self.live_branches
+            if r.get("status") == 1
+            and str(r.get("patient_id")) == str(patient)
+            and int(r.get("branch_id") or 0) in self.live_branches
+            and (branch is None or str(r.get("branch_id")) == str(branch))
         ]
 
     def _link_exams(self, rows: list[dict], bookings: list[Booking]) -> list[tuple[dict, str]]:

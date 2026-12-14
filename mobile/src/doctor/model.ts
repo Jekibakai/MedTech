@@ -87,3 +87,11 @@ export function isPng(bytes: Uint8Array) {
   return bytes.length <= 1024 * 1024 &&
     [137, 80, 78, 71, 13, 10, 26, 10].every((n, i) => bytes[i] === n);
 }
+
+// Manual entry into the clinic's system. Never include the prefill or hidden fields.
+export function transferText(template: Template, fields: Fields) {
+  return template.fields
+    .filter(({ id }) => fields[id]?.trim())
+    .map(({ label, id }) => label + '\n' + fields[id].trim())
+    .join('\n\n');
+}
