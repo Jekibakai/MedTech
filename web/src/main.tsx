@@ -31,14 +31,34 @@ function pages(t:T):Record<string,Nav[]>{
  helper:[['/helper',t('Помощь близкому','Жақынға көмек'),HeartHandshake,Travel]]}
 }
 
-function Overview(){
+type Visit={id:string,status:string,slot:{start:string,branch_id:string,duration_minutes?:number}}
+function Overview({branches}:{branches:Record<string,string>}){
  const {t}=useApp()
- const {data,loading}=useQuery<{visits:{id:string,status:string,slot:{start:string,branch_id:string}}[]}>('/web/overview')
- return <section className="card stack"><h2>{t('Визиты','Қабылдаулар')}</h2>
+ const {data,loading}=useQuery<{visits:Visit[]}>('/web/overview')
+ const now=new Date()
+ const visits=[...data?.visits??[]].sort((a,b)=>a.slot.start.localeCompare(b.slot.start))
+ const upcoming=visits.filter(v=>new Date(v.slot.start)>=now&&v.status!=='cancelled')
+ const past=visits.filter(v=>!upcoming.includes(v)).reverse()
+ const locale=t('ru-RU','kk-KZ'),zone='Asia/Almaty'
+ const day=(iso:string)=>new Date(iso).toLocaleDateString(locale,{timeZone:zone,weekday:'short',day:'numeric',month:'long'})
+ const time=(iso:string)=>new Date(iso).toLocaleTimeString(locale,{timeZone:zone,hour:'2-digit',minute:'2-digit'})
+ const statuses:Record<string,[string,string]>={
+  created:[t('Запланирован','Жоспарланған'),''],confirmed:[t('Подтверждён','Расталды'),'green'],
+  arrived:[t('Пришёл','Келді'),'green'],completed:[t('Завершён','Аяқталды'),'green'],
+  no_show:[t('Неявка','Келмеді'),'amber'],cancelled:[t('Отменён','Болдырылмады'),'red']}
+ const row=(v:Visit)=>{
+  const [label,tone]=statuses[v.status]??[v.status,'']
+  return <div key={v.id} className="item between"><div className="stack" style={{gap:2}}>
+   <strong>{day(v.slot.start)} · {time(v.slot.start)}</strong>
+   <span className="muted">{branches[v.slot.branch_id]??v.slot.branch_id}{v.slot.duration_minutes?` · ${v.slot.duration_minutes} ${t('мин','мин')}`:''}</span></div>
+   <span className={'badge '+tone}>{label}</span></div>
+ }
+ return <section className="card stack">
  {loading&&<p role="status">{t('Загружаем визиты из MyDoc…','MyDoc-тан қабылдауларды жүктеп жатырмыз…')}</p>}
  {!loading&&!data&&<p role="alert">{t('Не удалось загрузить визиты. Обновите страницу кнопкой справа вверху.','Қабылдауларды жүктеу мүмкін болмады. Жоғарғы оң жақтағы түймемен жаңартыңыз.')}</p>}
- {data?.visits.map(v=><div key={v.id} className="item">{v.slot.start.slice(0,10)} · {v.slot.start.slice(11,16)} · {v.slot.branch_id}</div>)}
- {data&&!data.visits.length&&<p>{t("Нет визитов","Қабылдаулар жоқ")}</p>}
+ {data&&!visits.length&&<p>{t("Нет визитов","Қабылдаулар жоқ")}</p>}
+ {upcoming.length>0&&<><h2>{t('Предстоящие','Алдағы')}</h2>{upcoming.map(row)}</>}
+ {past.length>0&&<details open={!upcoming.length}><summary><h2 style={{display:'inline'}}>{t('Прошедшие и отменённые','Өткен және болдырылмаған')} · {past.length}</h2></summary><div className="stack" style={{marginTop:12}}>{past.map(row)}</div></details>}
  <div className="notice">{t('Дополнительные функции для этого филиала не подключены. Свяжитесь с регистратурой.','Бұл бөлімшеде қосымша қызметтер қолжетімсіз. Тіркеу бөліміне хабарласыңыз.')}</div></section>
 }
 
@@ -102,7 +122,7 @@ function Cabinet({session:s,change,language,t,leave}:{session:Session,change:(s:
  const pending=useRef(new Map<string,string>())
  const inFlight=useRef(false)
  const item=resolve(path)??nav[0]
- const Page=enabled?item[3]:Overview
+ const Page=item[3]
  const go=(url:string)=>{
    if(!resolve(url))url=nav[0][0]
    if(location.pathname!==url)history.pushState(null,'',url)
@@ -199,7 +219,7 @@ function Cabinet({session:s,change,language,t,leave}:{session:Session,change:(s:
  {feedback&&<div role={feedback.error?'alert':'status'} className={'toast row '+(feedback.error?'error':'')}>{feedback.message}
  {feedback.retry&&<button className="link" onClick={()=>{set(undefined);feedback.retry?.()}}>{t("Повторить","Қайталау")}</button>}<button className="icon link" aria-label={t("Закрыть","Жабу")} onClick={()=>set(undefined)}><X size={18}/></button></div>}
  {busy&&<div className="progress"/>}
- <Page key={path}/>
+ {enabled?<Page key={path}/>:<Overview key={path} branches={Object.fromEntries(s.options.map(o=>[o.branch,o.title]))}/>}
  </main></div></div></AppContext.Provider>
 }
 
