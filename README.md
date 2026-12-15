@@ -25,13 +25,13 @@ MyDoc. Пациент записывается к врачу, видит виз�
 | <img src="docs/qr/android-apk.png" width="220" alt="QR для скачивания APK"> | <img src="docs/qr/ios-expo-go.png" width="220" alt="QR для открытия в Expo Go"> |
 | [Скачать MyDoc-1.1.0.apk](https://github.com/Jekibakai/MedTech/releases/download/mobile-1.1.0/MyDoc-1.1.0.apk) | `exp://c-howardlc-k810ja-mxontnfyxsqyuhc4.on.expo.app` |
 
-**Android.** Отсканируйте QR камерой телефона и скачайте APK (126 МБ). Затем разрешите
+**Android.** Отсканируйте QR камерой телефона и скачайте APK (121 МБ). Затем разрешите
 браузеру установку приложений. Если на телефоне есть прежний MyDoc с другой подписью,
 сначала удалите его.
 - [Релиз mobile-1.1.0](https://github.com/Jekibakai/MedTech/releases/tag/mobile-1.1.0) ·
-  [зеркало EAS](https://expo.dev/artifacts/eas/t50vQRpik8iTB85sOiRVXJvYks68vMCVmRb2UhQg1mI.apk)
-- SHA-256 `9c82a9a73f53a3ce8f1161ee3ff4e3dd90b64758a124bccf0fa0ac3edfc73a7e`
-- Сборка EAS `preview` из `main` 15.12.2026, Expo SDK 58. Поддерживаются arm64, armv7 и x86.
+  [зеркало EAS](https://expo.dev/artifacts/eas/IXyucAZiru5gBtCBywLxwZ-mPvb8J803IHB_AnsGuj8.apk)
+- SHA-256 `31384ed635a13bd6c35b91921ae27f1b574b2fe1010f5c87ba382ec853a76289`
+- Сборка EAS `preview` из `main` 95854f5 15.12.2026, Expo SDK 58. Поддерживаются arm64, armv7 и x86.
   Приложение подключено к шлюзу Railway.
 
 **iOS.** Установите [Expo Go](https://apps.apple.com/app/expo-go/id982107779) из App Store и
