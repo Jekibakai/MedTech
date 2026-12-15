@@ -1,9 +1,10 @@
 import { useAvailability } from './availability';
 import { randomUUID } from 'expo-crypto';
 import { useLocalSearchParams, router } from 'expo-router';
-import { useEffect, useEffectEvent, useRef, useState, type ComponentType, type Context } from 'react';
+import { useEffect, useEffectEvent, useRef, useState, type ComponentRef, type ComponentType, type Context } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ActivityIndicator, Alert } from 'react-native';
+import { ActivityIndicator, Alert, type ScrollView } from 'react-native';
+import { Scroller } from './hosts';
 import { gatewayRequest } from '@/api/client';
 import { API_URL, PATIENT_DEMO } from '@/config';
 import { useSession } from '@/session/store';
@@ -14,39 +15,35 @@ import Travel from './generated/Travel';
 import Demand from './generated/Demand';
 import Radar from './generated/Radar';
 import Angime from './generated/Angime';
-import { AppContext, Problem, describe, staffPage } from './generated/core';
+import { AppContext, Problem, describe, sections, staffPage } from './generated/core';
 
 type Staff = 'registrar' | 'manager' | 'helper';
 type Role = Staff | 'patient' | 'doctor';
 type T = (ru: string, kk: string) => string;
 type Page = [string, string, string, ComponentType];
 type Cred = { role: Staff; token: string; branch: string; clinic: string };
-const pages: Record<Role, Page[]> = {
-  patient: [
-    ['/patient/visits', 'Мои визиты и переносы', 'Қабылдаулар мен ауыстырулар', Booking],
-    ['/patient/booking', 'Подобрать анализ к приёму', 'Қабылдауға талдау таңдау', Booking],
-    ['/patient/plan', 'Проверка назначений и задачи', 'Тағайындаулар мен тапсырмалар', Clinical],
-    ['/patient/trip', 'За один приезд', 'Бір сапарда', Travel],
-    ['/patient/helpers', 'Помощь близкого', 'Жақынның көмегі', Travel],
-  ],
-  doctor: [
-    ['/doctor/tasks', 'Приёмы и задачи', 'Қабылдаулар мен тапсырмалар', Clinical],
-    ['/doctor/visits/demo-visit-16', 'Приём пациента', 'Пациентті қабылдау', Clinical],
-  ],
-  registrar: [
-    ['/clinic/radar', 'Радар неявок', 'Келмеу қаупі', Radar],
-    ['/clinic/queue', 'Заявки', 'Өтінімдер', Booking],
-    ['/clinic/changes', 'Замены и переносы', 'Ауыстырулар', Booking],
-    ['/clinic/angime', 'Диалоги Angime', 'Angime диалогтары', Angime],
-  ],
-  manager: [
-    ['/clinic/radar', 'Радар неявок', 'Келмеу қаупі', Radar],
-    ['/clinic/demand', 'Спрос без записи', 'Жазылмаған сұраныс', Demand],
-    ['/clinic/settings', 'Правила лаборатории', 'Зертхана ережелері', Booking],
-    ['/clinic/angime', 'Angime и аналитика', 'Angime және талдау', Angime],
-  ],
-  helper: [['/helper', 'Помощь близкому', 'Жақынға көмек', Travel]],
+// Titles come from web/src/core.ts so both clients name sections the same way.
+const views: Record<string, ComponentType> = {
+  '/patient/visits': Booking,
+  '/patient/booking': Booking,
+  '/patient/plan': Clinical,
+  '/patient/trip': Travel,
+  '/patient/helpers': Travel,
+  '/doctor/tasks': Clinical,
+  '/doctor/visits/demo-visit-16': Clinical,
+  '/clinic/radar': Radar,
+  '/clinic/queue': Booking,
+  '/clinic/changes': Booking,
+  '/clinic/demand': Demand,
+  '/clinic/settings': Booking,
+  '/clinic/angime': Angime,
+  '/helper': Travel,
 };
+const pages = Object.fromEntries(
+  Object.entries(sections as Record<string, string[][]>).map(
+    ([role, list]) => [role, list.map(([url, ru, kk]): Page => [url, ru, kk, views[url]])],
+  ),
+) as Record<Role, Page[]>;
 const staffRoles = [
   ['registrar', 'Регистратор', 'Тіркеуші'],
   ['manager', 'Руководитель', 'Басшы'],
@@ -244,6 +241,7 @@ function Workspace({
   const [error, fail] = useState('');
   const [message, show] = useState('');
   const running = useRef(false);
+  const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
   const pending = useRef(new Map<string, string>()).current;
   const report = (e: unknown) => {
     fail(describe(t, e));
@@ -336,7 +334,7 @@ function Workspace({
     bump((v) => v + 1);
   };
   return (
-    <Screen>
+    <Screen scrollRef={scroller}>
       <AppText variant="caption" muted>
         {cred?.clinic === 'md'
           ? 'MD · ' + (branch?.title ?? cred.branch)
@@ -366,7 +364,9 @@ function Workspace({
           <Provider
             value={{ api, t, role, user: profile?.user, invite: '', path, go, revision, busy, run, report }}
           >
-            <Page key={path} />
+            <Scroller.Provider value={scroller}>
+              <Page key={path} />
+            </Scroller.Provider>
           </Provider>
         ) : (
           <>

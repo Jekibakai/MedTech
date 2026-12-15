@@ -1,6 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useNetInfo } from '@react-native-community/netinfo';
-import { type ComponentProps, type ReactNode, useId, useState } from 'react';
+import { type ComponentProps, type ComponentRef, type ReactNode, type Ref, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   ActivityIndicator,
@@ -24,14 +24,15 @@ import { colors, radius, spacing, typography } from './theme';
 type Icon = ComponentProps<typeof Ionicons>['name'];
 
 export function Screen({
-  children, wide, edges = ['top', 'left', 'right'],
-}: { children: ReactNode; wide?: boolean; edges?: Edges }) {
+  children, wide, edges = ['top', 'left', 'right'], scrollRef,
+}: { children: ReactNode; wide?: boolean; edges?: Edges; scrollRef?: Ref<ComponentRef<typeof ScrollView>> }) {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   return (
     <SafeAreaView style={styles.screen} edges={edges}>
 
       <ScrollView
+        ref={scrollRef}
         automaticallyAdjustKeyboardInsets
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={[

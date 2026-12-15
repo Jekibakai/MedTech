@@ -3,9 +3,11 @@ import { useContext, type ComponentProps } from 'react';
 import { Ink } from './hosts';
 
 function icon(name: ComponentProps<typeof Feather>['name']) {
-  return function SymbolIcon({ size = 18 }: { size?: number }) {
+  function SymbolIcon({ size = 18 }: { size?: number }) {
     return <Feather name={name} size={size} color={useContext(Ink)} />;
-  };
+  }
+  // Hosts lay out text with icons on one line, like the browser does.
+  return Object.assign(SymbolIcon, { inline: true });
 }
 export const Bot = icon('message-circle'),
   Check = icon('check'),

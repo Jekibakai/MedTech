@@ -3,7 +3,7 @@ import {useState,useEffect,useRef,type ComponentType} from 'react'
 import {createRoot} from 'react-dom/client'
 import {CalendarDays,FlaskConical,ClipboardList,Bus,HeartHandshake,Clock3,ListChecks,UserRoundX,ChartColumn,SlidersHorizontal,Bell,ChevronDown,LogOut,Menu,X,Sparkles,Building2,RotateCcw,RefreshCw,ArrowRight,Bot} from 'lucide-react'
 import Login,{Brand,names,roles} from './Login'
-import {AppContext,staffPage,describe,Problem,useQuery,useApp,type T,type Session,type Api} from './core'
+import {AppContext,sections,staffPage,describe,Problem,useQuery,useApp,type T,type Session,type Api} from './core'
 import Booking from './Booking'
 import Clinical from './Clinical'
 import Demand from './Demand'
@@ -17,18 +17,16 @@ import './style.css'
 const invitation=location.pathname==='/helper'?location.hash.slice(1):''
 if(location.hash)history.replaceState(null,'',location.pathname)
 type Nav=[string,string,ComponentType<{size:number}>,ComponentType]
+const views:Record<string,[ComponentType<{size:number}>,ComponentType]>={
+ '/patient/visits':[CalendarDays,Booking],'/patient/booking':[FlaskConical,Booking],'/patient/plan':[ClipboardList,Clinical],
+ '/patient/trip':[Bus,Travel],'/patient/helpers':[HeartHandshake,Travel],
+ '/doctor/tasks':[ListChecks,Clinical],'/doctor/visits/demo-visit-16':[CalendarDays,Clinical],
+ '/clinic/radar':[RadarIcon,Radar],'/clinic/queue':[ClipboardList,Booking],'/clinic/changes':[UserRoundX,Booking],
+ '/clinic/demand':[ChartColumn,Demand],'/clinic/settings':[SlidersHorizontal,Booking],'/clinic/angime':[Bot,Angime],
+ '/helper':[HeartHandshake,Travel]
+}
 function pages(t:T):Record<string,Nav[]>{
- return {
- patient:[
- ['/patient/visits',t('Мои визиты','Қабылдауларым'),CalendarDays,Booking],
- ['/patient/booking',t('Подобрать анализ','Талдауды таңдау'),FlaskConical,Booking],
- ['/patient/plan',t('План и история','Жоспар мен тарих'),ClipboardList,Clinical],
- ['/patient/trip',t('За один приезд','Бір сапарда'),Bus,Travel],
- ['/patient/helpers',t('Помощь близкого','Жақынның көмегі'),HeartHandshake,Travel]],
- doctor:[['/doctor/tasks',t('Приёмы и задачи','Қабылдаулар мен тапсырмалар'),ListChecks,Clinical],['/doctor/visits/demo-visit-16',t('Приём пациента','Пациентті қабылдау'),CalendarDays,Clinical]],
- registrar:[['/clinic/radar',t('Радар неявок','Келмеу қаупі'),RadarIcon,Radar],['/clinic/queue',t('Заявки','Өтінімдер'),ClipboardList,Booking],['/clinic/changes',t('Замены и переносы','Ауыстырулар'),UserRoundX,Booking],['/clinic/angime',t('Диалоги Angime','Angime диалогтары'),Bot,Angime]],
- manager:[['/clinic/radar',t('Радар неявок','Келмеу қаупі'),RadarIcon,Radar],['/clinic/demand',t('Спрос без записи','Жазылмаған сұраныс'),ChartColumn,Demand],['/clinic/settings',t('Правила лаборатории','Зертхана ережелері'),SlidersHorizontal,Booking],['/clinic/angime',t('Angime: режим и эффект','Angime: режим және нәтиже'),Bot,Angime]],
- helper:[['/helper',t('Помощь близкому','Жақынға көмек'),HeartHandshake,Travel]]}
+ return Object.fromEntries(Object.entries(sections).map(([role,list])=>[role,list.map(([path,ru,kk]):Nav=>[path,t(ru,kk),...views[path]])]))
 }
 
 type Visit={id:string,status:string,slot:{start:string,branch_id:string,duration_minutes?:number}}

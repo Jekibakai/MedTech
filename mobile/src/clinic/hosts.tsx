@@ -1,8 +1,18 @@
-import React, { Children, createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import { AppState, Pressable, Share, Switch, Text, TextInput, View } from 'react-native';
+import React, {
+  Children,
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  type ReactNode,
+  type ComponentRef,
+  type RefObject,
+} from 'react';
+import { AppState, Pressable, ScrollView, Share, Switch, Text, TextInput, View } from 'react-native';
 import { randomUUID } from 'expo-crypto';
 import { API_URL } from '@/config';
 import { colors as c } from '@/ui/theme';
+import { dotted, isoFrom } from './dates';
 export { Fragment } from 'react';
 export const uuid = randomUUID;
 export const clipboard = false;
@@ -27,6 +37,20 @@ const Form = createContext<{
   submit: () => void;
 } | null>(null);
 export const Ink = createContext(c.text as string);
+// The screen's ScrollView, so `<a href="#id">` can scroll to the element with that id.
+export const Scroller = createContext<RefObject<ComponentRef<typeof ScrollView> | null> | null>(null);
+const anchors = new Map<string, ComponentRef<typeof View>>();
+
+// The inline style subset the shared pages use. Layout-only CSS (display, cursor, textAlign) has no native meaning.
+const cssColors: Record<string, string> = { 'var(--brand-soft)': c.tint, 'var(--brand)': c.primary };
+const styleKeys = ['alignSelf', 'maxWidth', 'marginTop', 'height', 'width', 'borderRadius', 'gap'];
+function nativeStyle(css: Record<string, any> | undefined, scroll: boolean) {
+  const result: Record<string, any> = {};
+  for (const key of styleKeys) if (css?.[key] != null) result[key] = css[key];
+  if (css?.maxHeight != null && !scroll) result.maxHeight = css.maxHeight;
+  if (css?.background != null) result.backgroundColor = cssColors[css.background] ?? css.background;
+  return result;
+}
 
 function NativeForm(p: Props) {
   const [fields] = useState<Registry>(() => new Map());
@@ -51,6 +75,7 @@ function Control(p: Props) {
   const [local, set] = useState(String(p.defaultValue ?? (choices.length ? optionValue(choices[0]) : '')));
   const value = String(p.value ?? local);
   const [expanded, expand] = useState(false);
+  const [draft, setDraft] = useState<string>();
   const disabled = !!(p.disabled || form?.disabled);
   const fields = form?.fields;
   useEffect(() => {
@@ -121,10 +146,11 @@ function Control(p: Props) {
     );
   }
   const hints: Record<string, string> = {
-    date: 'YYYY-MM-DD',
+    date: 'DD.MM.YYYY',
     time: 'HH:MM',
-    'datetime-local': 'YYYY-MM-DDTHH:MM',
+    'datetime-local': 'DD.MM.YYYY HH:MM',
   };
+  const dated = p.type === 'date' || p.type === 'datetime-local';
   return (
     <TextInput
       accessibilityLabel={p['aria-label']}
@@ -133,12 +159,20 @@ function Control(p: Props) {
       style={[style, { color: c.text, fontSize: 16 }]}
       autoCapitalize="none"
       secureTextEntry={p.type === 'password'}
-      keyboardType={p.type === 'number' ? 'numeric' : 'default'}
-      value={value}
+      keyboardType={
+        p.type === 'number' ? 'numeric' : dated || p.type === 'time' ? 'numbers-and-punctuation' : 'default'
+      }
+      value={dated ? (draft ?? dotted(value)) : value}
       maxLength={p.maxLength}
       placeholder={p.placeholder ?? hints[p.type]}
       placeholderTextColor={c.textMuted}
-      onChangeText={(v) => change(v)}
+      onBlur={() => setDraft(undefined)}
+      onChangeText={(v) => {
+        if (!dated) return change(v);
+        setDraft(v);
+        const iso = isoFrom(v, p.type === 'datetime-local');
+        if (iso) change(iso);
+      }}
     />
   );
 }
@@ -177,8 +211,12 @@ function inlineText(children: ReactNode) {
 function Block(p: Props) {
   const form = useContext(Form);
   const ink = useContext(Ink);
+  const scroller = useContext(Scroller);
   const classes = String(p.className ?? '').split(' ');
   const button = p.tag === 'button';
+  const link = p.tag === 'a';
+  const scroll = p.style?.overflowY === 'auto';
+  const css = nativeStyle(p.style, scroll);
   const secondary = classes.some((k) => ['secondary', 'link', 'item', 'icon'].includes(k));
   const disabled = !!(p.disabled || form?.disabled);
   const badge = classes.includes('badge');
@@ -204,21 +242,30 @@ function Block(p: Props) {
           ? secondary
             ? c.primary
             : c.onPrimary
-          : compact || classes.includes('muted')
-            ? c.textMuted
-            : ink;
-  const row = button || classes.some((k) => ['row', 'between', 'badge'].includes(k));
+          : link
+            ? c.primary
+            : compact || classes.includes('muted')
+              ? c.textMuted
+              : ink;
+  const parts = inlineText(p.children);
+  // Text with icons flows on one line, as in the browser.
+  const inline =
+    parts.some((v) => typeof v === 'string') &&
+    parts.some((v) => React.isValidElement(v) && (v.type as { inline?: boolean }).inline) &&
+    parts.every((v) => typeof v === 'string' || (React.isValidElement(v) && (v.type as { inline?: boolean }).inline));
+  const row = button || inline || classes.some((k) => ['row', 'between', 'badge'].includes(k));
   const card = classes.some((k) => ['card', 'item', 'notice', 'badge'].includes(k));
-  const children = Children.map(inlineText(p.children), (v) =>
+  const children = Children.map(parts, (v) =>
     typeof v === 'string' || typeof v === 'number' ? (
       <Text
-        selectable={!button}
+        selectable={!button && !link}
         style={{
           color,
           flexShrink: 1,
           fontFamily: heading || button ? 'Manrope_700Bold' : 'Manrope_400Regular',
           fontWeight: heading || button ? '700' : '400',
           fontSize: metric ? 22 : p.tag === 'h2' ? 20 : compact ? 13 : 16,
+          textDecorationLine: link ? 'underline' : 'none',
         }}
       >
         {v}
@@ -228,6 +275,24 @@ function Block(p: Props) {
     ),
   );
   const content = <Ink.Provider value={color}>{children}</Ink.Provider>;
+  if (link) {
+    const target = String(p.href ?? '');
+    return (
+      <Pressable
+        accessibilityRole="link"
+        style={{ alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center' }}
+        onPress={() => {
+          const anchor = target.startsWith('#') ? anchors.get(target.slice(1)) : undefined;
+          const view = scroller?.current;
+          const inner = view?.getInnerViewRef();
+          if (anchor && view && inner)
+            anchor.measureLayout(inner, (_x, y) => view.scrollTo({ y: Math.max(0, y - 16), animated: true }));
+        }}
+      >
+        {content}
+      </Pressable>
+    );
+  }
   if (button)
     return (
       <Pressable
@@ -236,6 +301,7 @@ function Block(p: Props) {
         disabled={disabled}
         onPress={p.onClick ?? (p.type === 'button' ? undefined : form?.submit)}
         style={({ pressed }) => ({
+          ...css,
           flexDirection: item && !classes.includes('between') ? 'column' : 'row',
           flexWrap: item ? 'nowrap' : 'wrap',
           justifyContent: item ? 'flex-start' : 'center',
@@ -259,8 +325,17 @@ function Block(p: Props) {
         {content}
       </Pressable>
     );
-  return (
+  const id = typeof p.id === 'string' ? p.id : undefined;
+  const view = (
     <View
+      ref={
+        id
+          ? (node: ComponentRef<typeof View> | null) => {
+              if (node) anchors.set(id, node);
+              else anchors.delete(id);
+            }
+          : undefined
+      }
       style={{
         gap: row ? 6 : 10,
         flexShrink: 1,
@@ -278,10 +353,18 @@ function Block(p: Props) {
               ...(badge ? { alignSelf: 'flex-start' as const } : {}),
             }
           : {}),
+        ...css,
       }}
     >
       {content}
     </View>
+  );
+  return scroll ? (
+    <ScrollView nestedScrollEnabled style={{ maxHeight: p.style.maxHeight, flexGrow: 0 }}>
+      {view}
+    </ScrollView>
+  ) : (
+    view
   );
 }
 

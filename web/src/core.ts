@@ -50,6 +50,20 @@ export function describe(t:T,err:unknown){
 }
 
 // Staff permissions are narrower on MD. Use the same list for web and native navigation.
+// Section paths and titles shared by the website and the native app.
+export type Section=readonly [path:string, ru:string, kk:string]
+export const sections:Record<string,readonly Section[]>={
+ patient:[
+  ['/patient/visits','Мои визиты','Қабылдауларым'],
+  ['/patient/booking','Подобрать анализ','Талдауды таңдау'],
+  ['/patient/plan','План и история','Жоспар мен тарих'],
+  ['/patient/trip','За один приезд','Бір сапарда'],
+  ['/patient/helpers','Помощь близкого','Жақынның көмегі']],
+ doctor:[['/doctor/tasks','Приёмы и задачи','Қабылдаулар мен тапсырмалар'],['/doctor/visits/demo-visit-16','Приём пациента','Пациентті қабылдау']],
+ registrar:[['/clinic/radar','Радар неявок','Келмеу қаупі'],['/clinic/queue','Заявки','Өтінімдер'],['/clinic/changes','Замены и переносы','Ауыстырулар'],['/clinic/angime','Диалоги Angime','Angime диалогтары']],
+ manager:[['/clinic/radar','Радар неявок','Келмеу қаупі'],['/clinic/demand','Спрос без записи','Жазылмаған сұраныс'],['/clinic/settings','Правила лаборатории','Зертхана ережелері'],['/clinic/angime','Angime: режим и эффект','Angime: режим және нәтиже']],
+ helper:[['/helper','Помощь близкому','Жақынға көмек']]
+}
 export function staffPage(path:string, features:string[]){
  const feature:Record<string,string>={
   '/clinic/radar':'radar','/clinic/angime':'A01','/clinic/queue':'W01',
