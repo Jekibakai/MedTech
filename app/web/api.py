@@ -85,7 +85,7 @@ class Selection(BaseModel):
     branch: str
 
 
-async def choices(ws, user, live=False):
+async def choices(ws, user, live=False, state=None):
     demo = ws.demo and not live
     if user.startswith("staff-"):
         account = live_staff(ws).get(user)
@@ -116,8 +116,12 @@ async def choices(ws, user, live=False):
                 + (["radar"] if user != "helper" and ws.radar.enabled("arai-center") else []),
             )
         ]
+    access = await ws.mis(live).access(user)
+    if state is not None:
+        # One MIS rights check per request: handlers reuse it instead of asking MyDoc again.
+        state.access = access
     result = []
-    for grant in (await ws.mis(live).access(user)).roles:
+    for grant in access.roles:
         for clinic in grant.clinics:
             if not demo and clinic.id != "md":
                 continue
@@ -265,7 +269,7 @@ async def dispatch(ws, req, path, call_next):
     if login and req.method == "DELETE":
         return await call_next(req)
     live = is_live(ws, profile)
-    options = await choices(ws, user, live)
+    options = await choices(ws, user, live, req.state)
     req.state.options = options
     req.state.profile = profile
     req.state.user = user
@@ -557,11 +561,10 @@ def create_api(ws):
         }
 
     @web.get("/web/overview")
-    async def overview(ctx: Web):
+    async def overview(ctx: Web, request: Request):
         require(ctx, "patient", "doctor")
-        selected = select_context(
-            await ctx.client.access(ctx.user), ctx.role, ctx.clinic, ctx.branch
-        )
+        access = getattr(request.state, "access", None) or await ctx.client.access(ctx.user)
+        selected = select_context(access, ctx.role, ctx.clinic, ctx.branch)
         return await ctx.client.context_overview(selected)
 
     def events(ctx):

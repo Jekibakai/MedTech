@@ -33,8 +33,10 @@ function pages(t:T):Record<string,Nav[]>{
 
 function Overview(){
  const {t}=useApp()
- const {data}=useQuery<{visits:{id:string,status:string,slot:{start:string,branch_id:string}}[]}>('/web/overview')
+ const {data,loading}=useQuery<{visits:{id:string,status:string,slot:{start:string,branch_id:string}}[]}>('/web/overview')
  return <section className="card stack"><h2>{t('Визиты','Қабылдаулар')}</h2>
+ {loading&&<p role="status">{t('Загружаем визиты из MyDoc…','MyDoc-тан қабылдауларды жүктеп жатырмыз…')}</p>}
+ {!loading&&!data&&<p role="alert">{t('Не удалось загрузить визиты. Обновите страницу кнопкой справа вверху.','Қабылдауларды жүктеу мүмкін болмады. Жоғарғы оң жақтағы түймемен жаңартыңыз.')}</p>}
  {data?.visits.map(v=><div key={v.id} className="item">{v.slot.start.slice(0,10)} · {v.slot.start.slice(11,16)} · {v.slot.branch_id}</div>)}
  {data&&!data.visits.length&&<p>{t("Нет визитов","Қабылдаулар жоқ")}</p>}
  <div className="notice">{t('Дополнительные функции для этого филиала не подключены. Свяжитесь с регистратурой.','Бұл бөлімшеде қосымша қызметтер қолжетімсіз. Тіркеу бөліміне хабарласыңыз.')}</div></section>
