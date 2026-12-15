@@ -134,6 +134,28 @@ def test_dictation_does_not_use_ai():
         v.DraftRequest(audio_id="a-1", field_id="conclusion", use_ai=True)
 
 
+def test_labels_after_full_stop_and_several_in_one_segment():
+    # Так Whisper вернул живую диктовку: метка с точкой, несколько меток в одном отрывке.
+    segments = [
+        v.Segment(start=0, end=4.8, text="Жалобы. Кашель и слабость. Продолжительность 5 дней."),
+        v.Segment(start=5, end=9, text=" Заключение. ОРВИ, лёгкое течение."),
+        v.Segment(start=9, end=13, text="Рекомендации. Обильное питье. Контроль через неделю."),
+    ]
+    f = draft(segments=segments)
+    assert (f["complaints"].value, f["complaints"].origin) == ("Кашель и слабость", "transcript")
+    assert f["duration"].value == "5 дней" and f["duration"].sources == segments[:1]
+    assert f["conclusion"].value == "ОРВИ, лёгкое течение"
+    assert f["recommendations"].value == "Обильное питье. Контроль через неделю"
+    assert f["follow_up"].origin == "missing"
+
+
+def test_label_word_inside_sentence_is_not_a_label():
+    text = "Жалобы: боль после заключения, продолжительность не помнит"
+    f = draft(segments=[v.Segment(start=1, end=5, text=text)])
+    assert f["complaints"].value == "боль после заключения, продолжительность не помнит"
+    assert f["duration"].origin == "missing" and f["conclusion"].origin == "missing"
+
+
 @pytest.mark.parametrize("sep", [":", ",", " —", " -"])
 def test_spoken_label_after_whisper_punctuation(sep):
     text = f"Заключение{sep} острая респираторная вирусная инфекция"

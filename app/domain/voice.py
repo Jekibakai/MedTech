@@ -143,7 +143,10 @@ _GLUE = frozenset(
     {"и", "а", "с", "со", "в", "во", "на", "по", "до", "у", "к", "о", "за", "от", "из"}
 )
 _WORD = re.compile(r"[^\W\d_]+")
-_LABEL = re.compile(r"\s*([^\W\d_]+(?: [^\W\d_]+)?)\s*[:,—–-]\s*(\S.*)", re.DOTALL)
+# Метка — одно-два слова в начале предложения, после неё знак («Жалобы:», «Заключение.»)
+# или число («Продолжительность 5 дней»). Пробелы после знака не съедаем: по ним
+# `(?<=[.!?])\s+` находит начало следующего предложения.
+_LABEL = re.compile(r"(?:^\s*|(?<=[.!?])\s+)([^\W\d_]+(?: [^\W\d_]+)?)(?:\s*[:,—–.-]|(?=\s+\d))")
 
 Grounded = Callable[[str, Sequence[str]], bool]
 
@@ -189,17 +192,32 @@ def _blank(template: dict) -> dict[str, DraftField]:
 
 
 def _labelled(fields: dict[str, DraftField], segments: list[Segment]) -> dict[str, dict[int, str]]:
-    """Явные метки диктовки «Жалобы: …» по номеру отрывка."""
+    """Явные метки диктовки «Жалобы: …» по номеру отрывка.
+
+    Whisper ставит после произнесённой метки двоеточие, запятую, тире или точку и может
+    склеить несколько меток в один отрывок: значение метки длится до следующей метки.
+    """
     quotes: dict[str, dict[int, str]] = {k: {} for k in fields}
     for i, segment in enumerate(segments):
-        # Whisper ставит после произнесённой метки двоеточие, запятую или тире.
-        match = _LABEL.match(segment.text)
-        if match:
-            label, quote = match.groups()
-            for name, f in fields.items():
-                if label.casefold() in (name, f.label.casefold(), *ALIASES.get(name, ())):
-                    quotes[name][i] = quote.strip()
+        found = [
+            (name, m)
+            for m in _LABEL.finditer(segment.text)
+            if (name := _field_for(fields, m.group(1))) is not None
+        ]
+        for k, (name, m) in enumerate(found):
+            end = found[k + 1][1].start() if k + 1 < len(found) else len(segment.text)
+            quote = segment.text[m.end() : end].strip().rstrip(".").strip()
+            if quote:
+                quotes[name][i] = quote
     return quotes
+
+
+def _field_for(fields: dict[str, DraftField], label: str) -> str | None:
+    label = label.casefold()
+    for name, f in fields.items():
+        if label in (name, f.label.casefold(), *ALIASES.get(name, ())):
+            return name
+    return None
 
 
 def _verbatim(segments: list[Segment], indexes: list[int]) -> str:

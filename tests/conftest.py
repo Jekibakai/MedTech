@@ -23,6 +23,8 @@ for name in (
     os.environ[name] = ""
 os.environ["MYDOC_ACCOUNTS"] = "[]"
 os.environ["MYDOC_USE_FAKE"] = "true"
+# Внешняя обработка медданных выключена, как в `.env.example`; тесты включают её сами.
+os.environ["ALLOW_EXTERNAL_MEDICAL_AI"] = "false"
 os.environ["EXPO_ACCESS_TOKEN"] = ""
 os.environ["TTS_PROVIDER"] = "openai"
 os.environ["PUSH_ENABLED"] = "false"
