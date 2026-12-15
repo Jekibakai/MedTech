@@ -23,7 +23,7 @@ MedTech Hackathon 2026, кейс MyDoc. Приложение для iOS и Andro
   Сборка EAS `preview` из `main`, подключена к шлюзу Railway ниже. Скачайте APK и разрешите
   установку из браузера. Старый MyDoc с другой подписью сначала удалите.
   SHA-256 `9c82a9a73f53a3ce8f1161ee3ff4e3dd90b64758a124bccf0fa0ac3edfc73a7e`.
-- **iOS (Expo Go, SDK 58):** `exp://c-nurrrik-ry65ie-mxnpl9dqbxb29j3l.on.expo.app` · [QR](docs/qr/ios-expo-go.png).
+- **iOS (Expo Go, SDK 58):** `exp://c-nurrrik-ry65ie-mxo22hp98mxhugoq.on.expo.app` · [QR](docs/qr/ios-expo-go.png).
   Установите Expo Go из App Store и отсканируйте QR камерой iPhone. Ссылка работает, пока
   на компьютере команды запущен `npx expo start --go --tunnel`. Подходит и для Android с Expo Go.
 - Шлюз (HTTPS): <https://mydoc-gateway-production.up.railway.app> · Swagger UI: `/docs` ·

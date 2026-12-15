@@ -2,7 +2,7 @@
 
 ## A · Мобильная раздача для жюри · 15.12.2026
 
-Свежий APK собран в EAS `preview` из `main` b0436c9 и проверен: файл открывается без входа, внутри адрес Railway. APK выложен в [GitHub Release mobile-1.1.0](https://github.com/Jekibakai/MedTech/releases/tag/mobile-1.1.0), ссылки и QR — в README, картинки — в `docs/qr/`. Адрес шлюза хранится в переменной `EXPO_PUBLIC_API_URL` окружения EAS `preview`. Keystore новый, старый APK нужно удалить перед установкой. Сборка через GitHub Actions упала на загрузке Gradle-плагина `foojay-resolver`. iOS работает через Expo Go: туннель `exp://c-nurrrik-ry65ie-mxnpl9dqbxb29j3l.on.expo.app` запущен с ноутбука из `../mydoc-final-mobile/mobile`. При перезапуске Metro адрес меняется, тогда нужен новый QR. Установка и сценарии на телефонах ещё не проверены.
+Свежий APK собран в EAS `preview` из `main` b0436c9 и проверен: файл открывается без входа, внутри адрес Railway. APK выложен в [GitHub Release mobile-1.1.0](https://github.com/Jekibakai/MedTech/releases/tag/mobile-1.1.0), ссылки и QR — в README, картинки — в `docs/qr/`. Адрес шлюза хранится в переменной `EXPO_PUBLIC_API_URL` окружения EAS `preview`. Keystore новый, старый APK нужно удалить перед установкой. Сборка через GitHub Actions упала на загрузке Gradle-плагина `foojay-resolver`. iOS работает через Expo Go: туннель `exp://c-nurrrik-ry65ie-mxo22hp98mxhugoq.on.expo.app` запущен с ноутбука из `../mydoc-final-mobile/mobile` отдельным процессом (`setsid nohup`, лог `~/mydoc-metro.log`), чтобы не останавливаться вместе с сессией Claude. При перезапуске Metro адрес меняется, тогда нужен новый QR. Установка и сценарии на телефонах ещё не проверены.
 
 ## A · Публикация проекта · 15.12.2026
 
