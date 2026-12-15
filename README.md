@@ -23,7 +23,7 @@ MyDoc. Пациент записывается к врачу, видит виз�
 | Android — APK | iOS — Expo Go |
 |:---:|:---:|
 | <img src="docs/qr/android-apk.png" width="220" alt="QR для скачивания APK"> | <img src="docs/qr/ios-expo-go.png" width="220" alt="QR для открытия в Expo Go"> |
-| [Скачать MyDoc-1.1.0.apk](https://github.com/Jekibakai/MedTech/releases/download/mobile-1.1.0/MyDoc-1.1.0.apk) | `exp://c-nurrrik-ry65ie-mxo22hp98mxhugoq.on.expo.app` |
+| [Скачать MyDoc-1.1.0.apk](https://github.com/Jekibakai/MedTech/releases/download/mobile-1.1.0/MyDoc-1.1.0.apk) | `exp://c-howardlc-k810ja-mxontnfyxsqyuhc4.on.expo.app` |
 
 **Android.** Отсканируйте QR камерой телефона и скачайте APK (126 МБ). Затем разрешите
 браузеру установку приложений. Если на телефоне есть прежний MyDoc с другой подписью,
