@@ -145,6 +145,8 @@ class LiveMyDocClient(FakeMyDocClient):
         client = cls.with_visits()
         client.http = http
         client.live_accounts = list(accounts)
+        # Пациенты, получившие пароль первым входом (2.6) на номер из своей карты MyDoc.
+        client.live_registered: set[str] = set()
         client.live_branch_filter = set(branch_ids or ())
         client.live_clinic_name = clinic_name
         client.live_source = source_id
@@ -408,6 +410,7 @@ class LiveMyDocClient(FakeMyDocClient):
             return super()._open_account(card)
         card.user_id = "md-p-" + card.id.removeprefix("md-card-")
         result = super()._open_account(card)
+        self.live_registered.add(card.user_id)
         self.grants[card.user_id] = {
             "patient": dict.fromkeys((_branch(b) for b in self.live_branches), PATIENT_FEATURES)
         }
@@ -458,11 +461,11 @@ class LiveMyDocClient(FakeMyDocClient):
         if len(matches) != 1:
             raise AccessDeniedError
         phone = _digits(str(matches[0].get("phone") or ""))
+        allowed = {a.phone for a in self.live_accounts if a.role == "patient"}
+        if user_id in self.live_registered:
+            allowed.update(p for p, (u, _) in self.accounts.items() if u == user_id)
         if not any(
-            a.role == "patient"
-            and _digits(a.phone) == phone
-            and self.accounts.get(a.phone, (None,))[0] == user_id
-            for a in self.live_accounts
+            _digits(p) == phone and self.accounts.get(p, (None,))[0] == user_id for p in allowed
         ):
             raise AccessDeniedError
         return matches[0]

@@ -586,6 +586,35 @@ async def test_first_login_creates_card_in_mydoc_and_sends_password(mis, server,
     assert set(mis.grants[user]["patient"]) == {"md-2", "md-19"}
 
 
+async def test_first_login_patient_can_sign_in_to_md(mis, server, monkeypatch):
+    from app.domain.identity import FirstLogin
+
+    cards: list[dict] = []
+    mis_patients(server, monkeypatch, cards)
+    mis.green = StubWhatsApp()
+    cmd = FirstLogin(iin=DANA_IIN, phone="+77000000055", full_name="Дана Омарова")
+    assert (await mis.first_login(cmd, "k-5")).status == "sent"
+    password = mis.accounts["+77000000055"][1]
+    user = await mis.authenticate("patient", "+77000000055", password)
+    access = await mis.access(user)
+    assert [c.id for r in access.roles for c in r.clinics] == ["md"]
+
+
+async def test_first_login_patient_loses_access_when_mis_revokes_it(mis, server, monkeypatch):
+    from app.domain.identity import FirstLogin
+    from app.integrations.mydoc.client import AccessDeniedError
+
+    cards: list[dict] = []
+    mis_patients(server, monkeypatch, cards)
+    mis.green = StubWhatsApp()
+    cmd = FirstLogin(iin=DANA_IIN, phone="+77000000055", full_name="Дана Омарова")
+    assert (await mis.first_login(cmd, "k-6")).status == "sent"
+    user = mis.accounts["+77000000055"][0]
+    cards[-1]["online_access"] = 0
+    with pytest.raises(AccessDeniedError):
+        await mis.access(user)
+
+
 async def test_first_login_finds_existing_card_and_checks_name(mis, server, monkeypatch):
     from app.domain.identity import FirstLogin
 
